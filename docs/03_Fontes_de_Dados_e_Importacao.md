@@ -29,8 +29,8 @@ python ferramentas/atualizar_area_protegida_focos.py UC BASES_GEOJSON/ucGEOJSON/
 ```
 
 - Rótulo `NOME (CÓDIGO)` em maiúsculas; fora de qualquer área = `NONE`; áreas sobrepostas = a de menor área.
-- A base anterior é copiada para `backup/bases/` antes de sobrescrever.
-- `core.territorios.rotulo_area_protegida` monta o mesmo rótulo para achar o polígono da área escolhida. **Se os campos das bases mudarem, alterar os dois lugares.**
+- A base anterior é copiada para `backup/bases/` antes de sobrescrever. Usa a mesma trava da atualização pelo INPE (`.atualizando.lock`: com uma busca em andamento, para com mensagem) e grava num temporário trocado de uma vez (28/11/2026).
+- Rótulo, leitura dos polígonos e cruzamento vêm do core (`core.territorios.carregar_areas_protegidas`, `rotulo_area_protegida`, `indice_por_poligono(..., menor_vence=True)`), os mesmos da atualização pelo INPE e da escolha da área (28/11/2026; antes a ferramenta tinha cópia própria). **Se os campos das bases mudarem, alterar `CAMPOS_ROTULO` em `core/territorios.py`** — `--campo-nome`/`--campo-codigo` ficaram só por compatibilidade.
 
 ## 4. Amostras para os testes
 
@@ -92,18 +92,18 @@ python ferramentas/importar_localidades.py ~/Downloads/LOCALIDADES_MUN_BRASIL_KM
 
 Gera em `BASES_GEOJSON/localidades/` (9 s; **1 GB de KML → 5,3 MB**): `localidades_ibge_2022.parquet` (87.362 localidades, 2,7 MB) e `territorios_quilombolas_2022.parquet` (495 territórios, 2,6 MB). A mesma localidade aparece em duas pastas do KML quando também é indígena, quilombola ou agrovila (8.801 casos): aqui vira uma linha, com a categoria da pasta geral e as marcas `indigena`/`quilombola`/`agrovila_pa`. O território quilombola que cruza vários municípios vem em cada KML: fica um por código (união das partes). O limite municipal do KML não é importado (o programa já usa os do IBGE). Colunas: `docs/06` §9.
 
-**Uso:** ainda nenhuma tela lê essas tabelas — são a base da análise de localidades vulneráveis a fogo e fumaça (proposta em `docs/09`, rodada 10). Por isso ainda não vão no pacote Windows (`BASES_USADAS`); entram quando a análise for implementada.
+**Uso:** a seção Vulnerabilidade (protótipo), o mapa das localidades no dashboard e o boletim anexado ao PDF completo. Vão no pacote Windows (`BASES_USADAS` de `empacotamento/empacotar_windows.py`, desde 28/11/2026; antes o pacote saía sem elas e a Vulnerabilidade não funcionava no Windows).
 
 ## 8. Vento, eventos de fogo e PM2,5 — dados ao vivo (P40–P42)
 
 | Dado | Fonte | Quando | Onde fica |
 |---|---|---|---|
-| Vento a 10 m (velocidade, direção de onde vem, rajada), hora a hora: dia anterior + 48 h | Open-Meteo `api.open-meteo.com/v1/forecast` (gratuito, sem chave, CC BY 4.0) | Só com a chave **Vento** ligada (painel ⋯, acima do Nowcast): junto com cada busca de focos (ao abrir e, com o Nowcast, a cada 4 h) e na hora em que a chave é ligada | `BASES_GEOJSON/vento.parquet` (30 dias) e `vento.json` (chave + estado) |
+| Vento a 10 m (velocidade, direção de onde vem, rajada), hora a hora: dia anterior + 48 h | Open-Meteo `api.open-meteo.com/v1/forecast` (gratuito, sem chave, CC BY 4.0) | Só com a chave **Vento** ligada (painel ⋯, acima do Nowcast): junto com cada busca de focos (ao abrir e, com o Nowcast, a cada 4 h) e na hora em que a chave é ligada | `BASES_GEOJSON/vento.parquet` (30 dias) e `vento.json` (chave + estados) |
 | Eventos de fogo ativos e em observação + indicadores por passagem + frentes de fogo (24 h) | Painel do Fogo (CENSIPAM) — WFS `panorama.sipam.gov.br/geoserver/painel_do_fogo/wfs`, camadas `mv_evento_filtro`, `mv_indicadores_queimadas` e `mv_deteccoes_classificadas` ("Frente de Fogo (24h)") | Botão da aba Vulnerabilidade | Só na sessão |
 | Vento nos eventos e PM2,5 nas localidades | Open-Meteo (`forecast` e `air-quality`, CAMS) | Botão da aba Vulnerabilidade | Só na sessão |
 | Mosaico Sentinel-2 SWIR | Painel do Fogo — WMS `painel_do_fogo:sentinel_swir` | Chave no mapa interativo | Não é gravado (ladrilhos) |
 
-**Vento (P40, resposta de 25/11/2026):** só para o **estado em análise** (o da página aberta; trocar de estado com a chave ligada passa a buscar o novo) e só nas quadrículas de **0,25°** (~28 km) com foco nos últimos 7 dias da base (no Pará, em 25/11/2026: 492 quadrículas, 2 consultas de ~2,5 s). Teto de 1.500 quadrículas por coleta (limite gratuito do Open-Meteo: 10 mil por dia). Sem internet: frase no painel, base intacta.
+**Vento (P40, resposta de 25/11/2026):** só para o **estado em análise** (o da página aberta; trocar de estado com a chave ligada passa a buscar o novo). Com duas páginas abertas em estados diferentes (28/11/2026), a chave guarda a lista dos estados em análise (até 3): cada estado novo dispara só a busca do vento dele (sem refazer a do INPE) e a coleta de cada ciclo busca todos, dividindo o teto de quadrículas. Uma página que só acompanha o estado aberto nunca tira o estado de outra da lista (ligar a chave tira o mais antigo); antes, a chave de um estado só era regravada por uma página e pela outra sem parar e só nas quadrículas de **0,25°** (~28 km) com foco nos últimos 7 dias da base (no Pará, em 25/11/2026: 492 quadrículas, 2 consultas de ~2,5 s). Teto de 1.500 quadrículas por coleta (limite gratuito do Open-Meteo: 10 mil por dia). Sem internet: frase no painel, base intacta.
 
 **Tempo da busca (25/11/2026, São Félix do Xingu):** eventos 1,5 s, frentes 1,5 s, passagens 1,5 s, vento 1,1 s, PM2,5 2,2 s; em paralelo, **≈ 3 s no total** (antes, em sequência e com o vento em todos os eventos e o PM2,5 em cada localidade: 8,7 s).
 

@@ -50,6 +50,8 @@ SINAL_ANOMALIA = -1                  # −1: negativa = mais focos (vermelha); +
 NIVEIS_SIGNIFICANCIA = (0.05, 0.01)
 TIPOS = {"quantidade": "anomalia de quantidade", "localizacao": "anomalia de localização",
          "combinada": "anomalia combinada"}
+AVISO_SEM_ANOMALIAS = ("Anomalias indisponíveis: são precisos pelo menos 3 anos completos de referência no "
+                       "período.")       # mesmo texto na tela, no dashboard e no Panorama
 
 
 def freeman_tukey(n):

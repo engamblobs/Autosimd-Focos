@@ -1,9 +1,133 @@
 
+
 ################ HISTÓRICO — escreva as orientações novas ACIMA desta linha ################
 
+=== 29/11/2026 15:35 — Panorama sem semestres, acumulado anual, abre no dashboard, botão de visualização no rodapé, mapa do Diagnóstico na tela toda e v0.16
+
+PERGUNTAS
+- (nenhuma nova; continuam abertas P48–P50 da versão hospedada)
+
+PEDIDO
+- a aba de comparativo de 1 semestre e 2 semestre na secão de estatísticas model inpe do diagnóstico estadual se tornaram irrelevantes pois podem ser observadas de forma mais interativa nas sub-abas do comparativo semanal, remova essas abas e deixe apenas o mes a mes, dia a dia, comparativo semanal, comparativo mensal e acumulado mensal que na verdade deve ser chamado de acumulado anual.
+- o gráfico de sazonalidade mensal de focos de calor do estado deve ficar acima do grafico de sazonalidade dos municípiso acima da máxima histórica no dashboard.
+- faça com que sempre sempre que houver modo dashboard a pagina deve iniciar em modo dashboard.
+- o botão de trocar para a versão legado ou dashboard deve ficar na parte inferior, abaixo do botão de download e acima dos ... 
+- faça com que o mapa do pará ao abrir a aba de diagnósticos carregue na pagina toda ao invez de apenas em uma faixa dela como na imagem, isso deve ser ajustado para funcionar em qualquer tamanho de tela.
+depois disso lance para o github a nova versão.
+
+FEITO
+- Panorama do Estado (legado e dashboard): abas Mês a mês, Dia a dia, Comparativo semanal, Comparativo mensal e Acumulado anual (sem os comparativos de 1º e 2º semestre). O diagnóstico de município e os PDFs continuam com os semestres (o pedido citou o diagnóstico estadual) — se quiser tirar lá também, é só pedir.
+- "Acumulado mensal" virou "Acumulado anual" (tela e PDFs).
+- Dashboard do Panorama: sazonalidade do estado acima da dos municípios acima da máxima.
+- O programa abre no dashboard (o botão leva ao legado).
+- Botão dashboard ⇄ legado no rodapé do painel: abaixo do download e acima do ⋯ (recolhido e aberto).
+- Mapa de abertura do Diagnóstico ocupa a altura da janela, em qualquer tamanho de tela (mínimo de 300 px). O título "PARÁ:" teve o acento cortado no Firefox; a linha ficou mais alta.
+- Completei a reorganização de código que estava pela metade (testes R14–R20 de testes/test_repeticoes.py: fichas, notas, rótulos de download, realce da página, aviso de anomalias em core.anomalias, tabela da região e aviso de base ausente escritos uma vez só).
+- Versão 0.16 publicada no GitHub (tag v0.16 e Release com o .zip do Windows e imagens de antes/depois em docs/imagens/novidades/v0.16/). Testes: 262 passaram.
+
+=== 28/11/2026 12:40 — Painel esquerdo: ícones, seta única, downloads no rodapé, processamento automático e botões padronizados (pedidos pelo chat)
+
+PERGUNTAS
+- (nenhuma nova; continuam abertas P48–P50 da versão hospedada)
+
+PEDIDO (chat, com imagens de referência dos ícones)
+- Ícone de download como o da 1ª imagem; abrir/recolher como o da 2ª (invertido para recolher).
+- Download na posição da caixa vermelha (rodapé, acima do ⋯); dashboard ⇄ legado com os ícones da 4ª e da 5ª imagem, alternando no mesmo lugar.
+- Bases de dados dentro da janela dos três pontos.
+- Sem botão de processar no diagnóstico: processar ao escolher município ou estado, sem travar o site.
+- Sem os botões "só ícones" e "recolher": a seta alterna entre só ícones e painel aberto. Manter a estética.
+- Depois: o mesmo no legado e em Bases de dados; letras do painel maiores; todos os botões no modelo do "Visualização dashboard" (inclusive Panorama e Diagnóstico); botões e letras maiores no painel aberto.
+
+FEITO
+- Ícones Material do próprio Streamlit: » / « (seta única, em todas as páginas e nas duas visualizações; o botão de esconder do Streamlit saiu), download, dashboard (painel em blocos) ⇄ legado (janela com seta), página inicial, diagnóstico, ⋯.
+- Download no rodapé do painel, acima do ⋯ (pacote do município, downloads do cenário e, no legado, downloads do diagnóstico num balão).
+- Bases de dados: botão dentro do ⋯ (saiu da navegação).
+- Sem 🚀/Processar: escolher município, UC ou TI processa sozinho; mudar o período com diagnóstico aberto refaz; trocar o estado espera o município. O processamento é o mesmo de antes (a página continua respondendo: outra escolha interrompe a anterior). "Baixar automaticamente" passou a vir DESLIGADO (senão cada escolha baixaria um .zip) — ligue se quiser.
+- Panorama e Diagnóstico viraram botões (a página aberta fica realçada); todos os botões secundários, com ícone Material e sem emoji; o ⇄ dos cartões deixou de ser vermelho.
+- Letras do painel esquerdo maiores; botões do painel aberto maiores.
+- Imagens: docs/imagens/novidades/proxima/antes_depois_painel_esquerdo.png e depois_painel_legado_e_bases.png. Testes: 208 passaram (teste novo do painel recolhido no legado e nas bases).
+
+
+=== 28/11/2026 11:50 — Tela cheia centralizada com desfoque, tabelas em tela cheia e caixas alinhadas nos dashboards
+
+PERGUNTAS
+- (nenhuma nova; continuam abertas P48–P50 da versão hospedada)
+
+PEDIDO
+-mandei um print de como deve ser a vizualização em tela cheia de algum item. deve ser centralizada na tela e deve aplicar um leve blur na página ao fundo, adicione uma animação bem rápida também como se estivesse deslocando do local dando um zoom e depois ao sair voltado ao local. faça isso para qualquer item com opção de tela cheia. para as tabelas quero elas expandidas em toda a tela, mantenha as letras legiveis para a televisão mas deixe possível rolar para baixo no modo expandido. na tabela de mes a mes da estatistica ao dar o zoom deve exibir ela toda ajustada a tela de forma que de para ver todos os dados.
+
+- a alteração no comparativo semanal funcionou mas está reduzido, não está ocupando o espaço total disponível como é as outras.
+- no diagnóstico estadual a tabela de municípios pode ocupar todo o espaço exibindo mais municípios.
+- faça com que todas as caixas tenham a parte de baixo bem alinhadas para não ficar uma mais acima que a outra, isso deve ser padrão em todas as vizualizações de dashboard, ocupe todo o espaço disponível quando possível.
+
+FEITO
+- Tela cheia (qualquer imagem, gráfico, mapa ou tabela): o item vai para o centro num cartão branco, sobre a página desfocada, com um zoom rápido saindo do lugar e voltando ao fechar (botão, Esc ou clique fora).
+- Tabelas em tela cheia: ocupam a tela toda, letra 35% maior (legível na TV) e rolam para baixo. A mês a mês das estatísticas aparece inteira, ajustada à tela (todos os anos + Mínimo/Média/Máximo).
+- Gráficos interativos em tela cheia são reduzidos até caberem inteiros; o mapa interativo ocupa quase a tela toda.
+- Comparativo semanal: agora ocupa a largura toda da caixa (a largura é medida no navegador).
+- Diagnóstico estadual: a tabela de municípios da última semana vai até o fim da coluna (mais municípios à vista).
+- Dashboards (estado e município): as colunas terminam na mesma linha; o último item de cada coluna cresce até o fim. A tabela de localidades por risco também estica.
+- Extra: meses sem dado nas tabelas mês a mês e dia a dia aparecem como "-" (antes "None").
+- Docs 02, 09 e 10 (§12). Imagens em docs/imagens/novidades/proxima/ (depois_tela_cheia_*, depois_comparativo_semanal, depois_estado_fim; antes_comparativo_semanal_estreito). Testes: 207 passaram.
+
+=== 28/11/2026 11:30 — Identidade do projeto, downloads do Panorama no painel esquerdo e comparativo semanal em sequência
+
+PERGUNTAS
+- (nenhuma nova; continuam abertas P48–P50 da versão hospedada)
+
+PEDIDO
+- Identidade do projeto: voltar às referências originais (CBMPA, CEDEC/PA, Defesa Civil). Detalhes e o jeito
+  rápido de trocar estão no registro local do computador do Bruno (fora do git).
+- na visão de dashboard estadual, a secção de download deve ficar em um botão no painel esquerdo e ser removida do dashboard.
+- to pensando que temos dois gráficos que exibem a mesma coisa, faça o comparativo semanal da secção de estatísticas exibir as semanas do jeito como é exibido no focos por semana no ultimo trimestre mas faça com que seja possível rolar para o lado e ver os outros meses anteriores também até de anos anteriores ou escolher intervalos diferentes de observar. ajuste a exibição do nome da semana em formato de data como está no gráfico de focos por semana no último trimestre, depois disso remova o gráfico de focos por semana no último trimestre. com esses espaços livres tente encaixar a seção de Municípios acima da máxima histórica em novembro (1º a 27/11 × 2003–2025) apenas com o gráfico de sazonalidade dos municípios acima da máxima e com um botão similar ao de parametros da parte de estatísticas para ver a tabela dos municípios.
+
+FEITO
+1. Identidade: telas, PDFs, pacote Windows, README e docs voltaram ao texto e aos logos originais (CBM-CEDEC
+   de volta). A troca rápida ficou só no computador do Bruno, fora do git (ver o LEIA-ME de lá).
+2. Panorama no dashboard: o relatório e o pacote do cenário e os focos em GeoJSON saíram do painel e foram para o
+   botão "📥 Downloads do cenário" no painel esquerdo (📥 com o painel recolhido).
+3. Comparativo semanal (aba das Estatísticas, em todas as telas): agora mostra as semanas em sequência, com a data
+   (dd/mm–dd/mm) e as faixas dos meses, como o antigo "focos por semana no último trimestre". Abre nas últimas 13
+   semanas; os botões 13 semanas · 6 meses · 1 ano · 2 anos · Período todo trocam o intervalo; embaixo, a linha do
+   tempo de 2003 até hoje: arraste a seleção para voltar meses e anos ou estique-a para ver outro intervalo (o eixo
+   dos focos se ajusta às semanas mostradas). Cada semana é comparada com a mesma semana nos demais anos do período.
+   "Ver tabela" lista todas as semanas, a mais recente primeiro. O PDF continua com o comparativo do ano de referência.
+4. O gráfico "focos por semana no último trimestre" saiu do dashboard do Panorama (continua no legado e nos PDFs).
+   No lugar dele, "Municípios acima da máxima histórica" só com a sazonalidade do município escolhido; a tabela abre
+   no botão "📋 Tabela (N)", como os "⚙️ Parâmetros" das estatísticas, e um clique nela troca o município.
+5. Imagens de antes e depois em docs/imagens/novidades/proxima/; prévia do README (04_panorama_dashboard.png) refeita.
+6. Testes: novos para as semanas em sequência e o gráfico; o teste do dashboard confere o botão 📥, a falta do
+   gráfico do trimestre e o bloco dos municípios acima da máxima.
+- Nada foi publicado no GitHub (nem commit).
 
 # O Claude lê só o que está acima desta linha. Depois de atender, ele move o que você escreveu
 # para cá (mais recente primeiro), com data-hora e o que foi feito.
+
+=== 28/11/2026 — README mais enxuto e versão hospedada com acesso por QR code
+PERGUNTAS (também em docs/09, rodada 12):
+- P48: onde hospedar? A) no seu computador (ou num da SIMD) com Cloudflare Tunnel: grátis, pronto em uma tarde, mas o computador precisa ficar ligado (recomendo começar por esta); B) servidor na nuvem: ≈ R$ 30–40/mês ou Oracle grátis, ligado 24 h, mas dá mais manutenção.
+- P49: você tem (ou quer registrar) um domínio para um endereço fixo (ex.: focos.<domínio>)? Sem domínio, o endereço muda a cada vez que o túnel é iniciado (o QR acompanha).
+- P50: os 30 min contam a partir da geração do QR code (feito assim) ou do primeiro acesso? O visitante pode baixar os PDFs e o pacote, ou só ver?
+
+PEDIDO:
+- "Veja como é o programa antes de instalar (telas reais, com os dados de São Félix do Xingu – PA)." remova essa linha
+- "Você escolhe o território e o período de anos, clica em Processar Diagnóstico Completo e o sistema gera:" remova essa linha
+- o trexo de conferir o arquivo com o arquivo sha, ninguem vai fazer isso.
+- "Não é preciso instalar Python: o pacote já traz tudo." remova essa linha
+- me ajude a preparar uma versão hospedada do programa, essa versão será de utilização apenas minha e de visitantes autorizados por mim via qrcode, eu entro e passo o qr code e a pessoa tem acesso durante 30 min.
+
+FEITO:
+1. README: saíram as três frases pedidas e a seção "Conferir o arquivo baixado" (SHA256), com as menções a ela nos passos da instalação. O trecho também saiu das notas da v0.15 (dist/notas_v0.15.md), que ainda não foram publicadas. O LEIA-ME.txt de dentro do pacote ainda ensina a conferir; ele muda no próximo empacotamento, se você quiser.
+2. Versão hospedada, trava de acesso pronta (core/acesso.py, testes/test_acesso.py):
+   - o administrador entra com senha;
+   - 🔑 Convidar visitante gera o QR code e o link, que valem 30 min;
+   - quando o prazo acaba, a tela do visitante volta sozinha para a entrada;
+   - o convite é assinado e não fica guardado em lugar nenhum; para cancelar todos os convites, basta trocar a chave;
+   - 5 senhas erradas bloqueiam o login por 10 min.
+   A trava só liga na hospedagem (AUTOSIMD_FOCOS_HOSPEDADO=1); o programa no Windows não muda.
+3. Ferramentas: ferramentas/acesso_hospedado.py (grava a senha como hash e a chave em hospedagem/acesso.env, fora do git) e hospedagem/iniciar_hospedado.sh.
+4. Guia em docs/11_Hospedagem.md: como funciona, como configurar e as opções de hospedagem com prós e contras. Falta escolher (P48–P50).
+5. O QR code aparece quando a biblioteca segno estiver instalada no servidor (hospedagem/requirements-hospedagem.txt). A instalação dela aqui foi bloqueada pela permissão automática; sem ela, aparece o link.
 
 === 27/11/2026 20:37 — Dashboard do Panorama, downloads em 3 botões (PDF resumido e completo), roadmap e lançamento da v0.15
 PERGUNTAS: nenhuma.
@@ -43,8 +167,10 @@ FEITO (conferido no app real em 1920×1080 com o Pará, São Félix do Xingu e A
 6. README: seção "Roadmap" (versões publicadas + planos futuros: dashboard otimizado para TV, dashboard para
    UC e TI, interface para celular, hospedagem do site, publicação científica, MapBiomas Fogo via API) —
    também em docs/08 como incrementos 27 a 32. Prévia atualizada (com o dashboard do Panorama e o boletim novo).
-7. Lançamento v0.15 no GitHub com as imagens de antes e depois nas novidades (o "antes" foi capturado da própria
-   v0.14 rodando à parte). Pacote Windows montado.
+7. Lançamento v0.15: código, README e imagens enviados ao GitHub (commit 4c40b28 e tag v0.15); pacote Windows
+   montado (dist/AutoSIMD-FOCOS_v0.15.zip, SHA256 c830e889…). As notas da versão, com as imagens de antes e
+   depois (o "antes" capturado da própria v0.14 rodando à parte), estão em dist/notas_v0.15.md. FALTA criar a
+   Release com o .zip: a permissão automática do Claude bloqueou esse passo — ver o comando na conversa.
 
 === 27/11/2026 18:08 — Painel recolhido refeito, título com caixas de seleção, boletim PDF da vulnerabilidade e prévia no GitHub
 PERGUNTAS: nenhuma nova. P43–P47 respondidas (abaixo, na entrada de 27/11 16:00) e registradas no docs/09.

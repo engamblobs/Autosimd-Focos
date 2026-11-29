@@ -354,3 +354,27 @@ def test_versao_da_base_muda_ao_gravar(bases):
     antes = versao_da_base(bases)
     primeira_busca(bases)
     assert versao_da_base(bases) != antes
+
+
+def test_gravar_atomico_troca_o_arquivo_de_uma_vez(tmp_path):
+    from core.arquivos import gravar_atomico
+    destino = tmp_path / "controle.json"
+    gravar_atomico(destino, "{}")
+    gravar_atomico(destino, b"novo")
+    assert destino.read_bytes() == b"novo"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["controle.json"]      # sem temporário sobrando
+
+
+def test_controle_corrompido_nao_quebra_as_telas(bases):
+    """B12: atualizacao_inpe.json corrompido (edição manual, disco cheio) = controle vazio, com cópia do
+    arquivo ruim em .corrompido; a situação da base continua saindo da própria base."""
+    from core.atualizacao import ARQUIVO_CONTROLE, ler_controle, situacao_da_base
+    (bases / ARQUIVO_CONTROLE).write_text('{"ultimo_dia": "2024-', encoding="utf-8")
+    with pytest.warns(UserWarning, match="corrompido"):
+        assert ler_controle(bases) == {}
+    assert (bases / (ARQUIVO_CONTROLE + ".corrompido")).read_text(encoding="utf-8") == '{"ultimo_dia": "2024-'
+    with pytest.warns(UserWarning):
+        assert situacao_da_base(bases)["ultimo_dia"] is not None
+    (bases / ARQUIVO_CONTROLE).write_text("[1, 2]", encoding="utf-8")         # JSON válido, formato errado
+    with pytest.warns(UserWarning):
+        assert ler_controle(bases) == {}

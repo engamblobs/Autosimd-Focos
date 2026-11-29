@@ -15,7 +15,7 @@ import pandas as pd
 import shapely
 
 from core.diagnostico import fim_dos_dados, ranking, serie_anual
-from core.focos import da_uf, no_periodo, valido
+from core.focos import da_uf, no_periodo, uf_predominante, valido
 from core.regioes import SEM_REGIAO, regiao_do_municipio, tipo_regiao
 from core.territorios import municipios_do_estado
 
@@ -61,7 +61,7 @@ def regioes_dos_focos(focos: pd.DataFrame, sigla_uf) -> pd.Series:
 def regioes_do_estado(df: pd.DataFrame, estado: str) -> list[str]:
     focos = da_uf(df, estado)
     focos = focos[valido(focos["NM_MUN"])]
-    sigla = focos["SIGLA_UF"].mode().iloc[0] if len(focos) else None
+    sigla = uf_predominante(focos)
     return sorted(r for r in regioes_dos_focos(focos, sigla).unique() if r != SEM_REGIAO)
 
 
@@ -141,7 +141,7 @@ def panorama_estado(df: pd.DataFrame, estado: str, ano_inicio: int, ano_fim: int
     """
     focos = da_uf(df, estado)
     focos = focos[valido(focos["NM_MUN"])]
-    sigla = focos["SIGLA_UF"].mode().iloc[0] if len(focos) else None
+    sigla = uf_predominante(focos)
     focos = focos.assign(regiao=regioes_dos_focos(focos, sigla))
     if regiao and regiao != TODAS:
         focos = focos[focos["regiao"] == regiao]

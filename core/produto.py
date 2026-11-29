@@ -34,9 +34,9 @@ from core.anomalias import PERIODO_RELATORIO, TIPOS, calcular_anomalias
 from core.mapas import (
     mapa_anomalia, mapa_densidade, mapa_dispersao, mapa_localizacao, mapa_recentes, mapa_recorrencia, mapa_trimestral,
 )
-from core.relatorio_pdf import gerar_pdf
+from core.relatorio_pdf import DPI_FIGURAS, gerar_pdf
 from core.territorios import area_km2, caminho_do_estado, municipios_simplificados
-from core.texto import neutralizar_formulas, nome_arquivo
+from core.texto import nome_arquivo, planilha_segura
 
 DPI_PNG = 180
 DIAS_MAPA_RELATORIO = 7          # mapa do cenário atual no PDF/pacote
@@ -150,6 +150,9 @@ def figuras_anomalias(an, poligono, nome: str) -> dict:
 
 
 def fechar_figuras(figuras: dict):
+    """Libera as figuras já usadas. Desde 28/11/2026 é opcional: as figuras do core são criadas fora do pyplot
+    (``core.graficos_base.nova_figura``) e o coletor de lixo as libera; continua fechando no pyplot as que
+    tenham sido criadas por ele (código de fora do core)."""
     for figura in figuras.values():
         if figura is not None:
             plt.close(figura)
@@ -223,40 +226,34 @@ def _destacar_extremos(planilha, tabela: pd.DataFrame, linhas: list[str], record
 
 def planilha_estatisticas(diag, est: EstatisticasMunicipio, nowcast=None) -> bytes:
     """Excel: evolução anual, sazonalidade, estatísticas no modelo INPE e, se houver, o cenário atual."""
-    evolucao = pd.DataFrame({"Ano": list(diag.serie_anual), "Focos": list(diag.serie_anual.values())})
-    buffer = io.BytesIO()
-    with pd.ExcelWriter(buffer, engine="openpyxl") as escritor:
-        evolucao.to_excel(escritor, sheet_name="Evolucao_Historica", index=False)
-        tabela_sazonalidade(est).to_excel(escritor, sheet_name="Sazonalidade_Mensal", index=False)
-        for aba, tabela in tabelas_estatisticas(est).items():
-            tabela.to_excel(escritor, sheet_name=aba)
-        anos = [str(a) for a in est.anos_estatistica]   # o ano de referência não é destacado
-        _destacar_extremos(escritor.sheets["Focos_Mes_a_Mes"], tabela_mensal_exibicao(est), anos,
-                           str(est.ano_referencia))
-        pd.DataFrame({"Notas": notas(est)}).to_excel(escritor, sheet_name="Notas_Estatisticas", index=False)
-        if nowcast is not None:
-            for aba, tabela in tabelas_nowcast(nowcast).items():
-                tabela.to_excel(escritor, sheet_name=aba, index=False)
-        neutralizar_formulas(escritor.book)
-    return buffer.getvalue()
+    estatisticas = tabelas_estatisticas(est)
+    abas = {"Evolucao_Historica": pd.DataFrame({"Ano": list(diag.serie_anual),
+                                                "Focos": list(diag.serie_anual.values())}),
+            "Sazonalidade_Mensal": tabela_sazonalidade(est),
+            **estatisticas,
+            "Notas_Estatisticas": pd.DataFrame({"Notas": notas(est)}),
+            **(tabelas_nowcast(nowcast) if nowcast is not None else {})}
+    anos = [str(a) for a in est.anos_estatistica]   # o ano de referência não é destacado
+    return planilha_segura(abas, com_indice=set(estatisticas), ajustar=lambda escritor: _destacar_extremos(
+        escritor.sheets["Focos_Mes_a_Mes"], tabela_mensal_exibicao(est), anos, str(est.ano_referencia)))
+
+
+def json_metadados(campos: dict) -> bytes:
+    """``metadados.json`` de qualquer pacote: os ``campos`` + ``gerado_por`` (programa e versão), no fim."""
+    return json.dumps({**campos, "gerado_por": f"{APP_NOME} v{APP_VERSAO}"}, ensure_ascii=False,
+                      indent=2).encode("utf-8")
 
 
 def metadados(nome: str, tipo: str, ano_inicio: int, ano_fim: int, total_focos: int,
               extras: dict | None = None) -> bytes:
-    return json.dumps({
-        "nome_alvo": nome,
-        "tipo_analise": tipo,
-        "ano_inicio": ano_inicio,
-        "ano_fim": ano_fim,
-        "total_focos": total_focos,
-        **(extras or {}),
-        "gerado_por": f"{APP_NOME} v{APP_VERSAO}",
-    }, ensure_ascii=False, indent=2).encode("utf-8")
+    return json_metadados({"nome_alvo": nome, "tipo_analise": tipo, "ano_inicio": ano_inicio, "ano_fim": ano_fim,
+                           "total_focos": total_focos, **(extras or {})})
 
 
 # ------------------------------------------------------------------- Pacote
 
-def _montar_zip(arquivos: dict[str, bytes]) -> bytes:
+def montar_zip(arquivos: dict[str, bytes]) -> bytes:
+    """``.zip`` (deflate) com ``{caminho dentro do zip: conteúdo}``."""
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as z:
         for nome, conteudo in arquivos.items():
@@ -310,8 +307,10 @@ def pacote(diag, figuras: dict, est: EstatisticasMunicipio, nowcast=None, vulner
     anexo, arquivos_vul = None, {}
     if vulnerabilidade is not None:
         anexo, arquivos_vul = _vulnerabilidade(vulnerabilidade)
-    pdf = gerar_pdf(diag, figuras, est, nowcast, anexo=anexo)
-    pdf_resumido = gerar_pdf(diag, figuras, est, nowcast, resumido=True)
+    # cada figura desenhada uma vez para os dois PDFs (R6 da auditoria de 28/11/2026)
+    imagens_pdf = {chave: None if figura is None else png(figura, dpi=DPI_FIGURAS) for chave, figura in figuras.items()}
+    pdf = gerar_pdf(diag, imagens_pdf, est, nowcast, anexo=anexo)
+    pdf_resumido = gerar_pdf(diag, imagens_pdf, est, nowcast, resumido=True)
     extras = ({"uf": diag.sigla_uf, "tipo_regiao": diag.tipo_regiao, "regiao": diag.regiao} if municipio
               else {"uf_predominante": diag.sigla_uf})
     if nowcast is not None:
@@ -344,17 +343,14 @@ def pacote(diag, figuras: dict, est: EstatisticasMunicipio, nowcast=None, vulner
             arquivos[f"nowcast/{nome}.csv"] = tabela.to_csv(index=False).encode("utf-8")
     arquivos.update(arquivos_risco(diag, alvo))
     arquivos.update(arquivos_vul)
-    return Pacote(f"Diagnostico_{sigla}_{alvo}_{periodo}.zip", _montar_zip(arquivos), pdf, pdf_resumido, nome_pdf,
+    return Pacote(f"Diagnostico_{sigla}_{alvo}_{periodo}.zip", montar_zip(arquivos), pdf, pdf_resumido, nome_pdf,
                   nome_resumido)
 
 
 def _vulnerabilidade(argumentos: dict) -> tuple[list, dict]:
     """(anexo do PDF completo, arquivos em ``vulnerabilidade/``) do boletim das localidades sob risco."""
-    import zipfile as _zip
-
-    from core.relatorio_vulnerabilidade import gerar_pdf_vulnerabilidade, historia_vulnerabilidade, pacote_vulnerabilidade
+    from core.relatorio_vulnerabilidade import arquivos_vulnerabilidade, gerar_pdf_vulnerabilidade, historia_vulnerabilidade
     anexo, figuras = historia_vulnerabilidade(**argumentos, anexo=True)
     pdf, nome, figuras = gerar_pdf_vulnerabilidade(**argumentos, figuras=figuras)
-    conteudo, _ = pacote_vulnerabilidade(pdf, nome, argumentos["analise"], figuras)     # fecha as figuras
-    with _zip.ZipFile(io.BytesIO(conteudo)) as z:
-        return anexo, {f"vulnerabilidade/{n}": z.read(n) for n in z.namelist()}
+    arquivos = arquivos_vulnerabilidade(pdf, nome, argumentos["analise"], figuras)     # fecha as figuras
+    return anexo, {f"vulnerabilidade/{n}": conteudo for n, conteudo in arquivos.items()}

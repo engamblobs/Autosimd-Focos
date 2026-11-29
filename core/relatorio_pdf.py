@@ -128,9 +128,13 @@ def imagem_arquivo(caminho, largura: float):
 
 
 def imagem_figura(fig, largura: float):
-    """Figura do matplotlib como imagem do PDF, mantendo a proporção."""
-    buffer = io.BytesIO()
-    fig.savefig(buffer, format="png", bbox_inches="tight", dpi=DPI_FIGURAS)
+    """Figura do matplotlib (ou o PNG dela já pronto, em ``DPI_FIGURAS``) como imagem do PDF, mantendo a
+    proporção. PNG pronto: o pacote desenha a figura uma vez só para os dois PDFs."""
+    if isinstance(fig, (bytes, bytearray)):
+        buffer = io.BytesIO(fig)
+    else:
+        buffer = io.BytesIO()
+        fig.savefig(buffer, format="png", bbox_inches="tight", dpi=DPI_FIGURAS)
     buffer.seek(0)
     with PILImage.open(buffer) as img:
         w, h = img.size
@@ -274,17 +278,18 @@ MAPAS_RESUMIDO = (("mapa_densidade", "Densidade acumulada"), ("nowcast_mapa", "F
                   ("mapa_recorrencia", "Recorrência"), ("anomalia_quantidade", "Anomalia (quantidade)"))
 
 
-def _imagem_caixa(fig, largura: float, altura: float):
+def imagem_limitada(fig, largura: float, altura_max: float):
+    """Figura com a largura pedida, ou menor se a altura passar de ``altura_max`` (territórios compridos)."""
     imagem = imagem_figura(fig, largura)
-    if imagem.drawHeight > altura:
-        escala = altura / imagem.drawHeight
-        imagem.drawWidth, imagem.drawHeight = imagem.drawWidth * escala, altura
+    if imagem.drawHeight > altura_max:
+        escala = altura_max / imagem.drawHeight
+        imagem.drawWidth, imagem.drawHeight = imagem.drawWidth * escala, altura_max
     return imagem
 
 
 def mapas_resumido_pdf(figuras: dict, est: dict) -> list:
     """Os quatro mapas numa página (2 × 2), sem os textos de metodologia."""
-    celulas = [_imagem_caixa(figuras[c], 262, 330) for c, _ in MAPAS_RESUMIDO if figuras.get(c) is not None]
+    celulas = [imagem_limitada(figuras[c], 262, 330) for c, _ in MAPAS_RESUMIDO if figuras.get(c) is not None]
     if not celulas:
         return []
     celulas += [""] * (-len(celulas) % 2)
@@ -462,6 +467,15 @@ def tabelas_e_notas(diag, est: dict) -> list:
 TITULOS_PDF = {TIPO_UC: "DIAGNÓSTICO DE UNIDADE DE CONSERVAÇÃO", TIPO_TI: "DIAGNÓSTICO DE TERRA INDÍGENA"}
 
 
+def montar_pdf(historia: list, titulo: str) -> bytes:
+    """PDF A4 de todos os relatórios: margens, título nos metadados e rodapé numerado (``CanvasNumerado``)."""
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(buffer, pagesize=A4, leftMargin=MARGEM, rightMargin=MARGEM, topMargin=MARGEM,
+                            bottomMargin=45, title=titulo, author=APP_NOME)
+    doc.build(historia, canvasmaker=CanvasNumerado)
+    return buffer.getvalue()
+
+
 def gerar_pdf(diag, figuras: dict, est: EstatisticasMunicipio | None = None, nowcast=None, resumido: bool = False,
               anexo: list | None = None) -> bytes:
     """PDF do diagnóstico (município, UC ou TI); ``figuras`` = ``produto.figuras_territorio``.
@@ -471,10 +485,6 @@ def gerar_pdf(diag, figuras: dict, est: EstatisticasMunicipio | None = None, now
     estatísticas — sem o gráfico dos 30 dias, sem os outros mapas, sem a metodologia das anomalias e sem as
     tabelas comparativas e notas. ``anexo`` = blocos acrescentados no fim (boletim da vulnerabilidade no
     completo)."""
-    buffer = io.BytesIO()
-    nome = diag.nome
-    doc = SimpleDocTemplate(buffer, pagesize=A4, leftMargin=MARGEM, rightMargin=MARGEM, topMargin=MARGEM,
-                            bottomMargin=45, title=f"{APP_NOME} — Diagnóstico {nome}", author=APP_NOME)
     estilos = estilos_pdf()
     titulo = "DIAGNÓSTICO MUNICIPAL" if isinstance(diag, DiagnosticoMunicipio) else TITULOS_PDF[diag.tipo]
     if resumido:
@@ -502,5 +512,4 @@ def gerar_pdf(diag, figuras: dict, est: EstatisticasMunicipio | None = None, now
         historia += tabelas_e_notas(diag, estilos)
     if anexo:
         historia += [PageBreak(), *anexo]
-    doc.build(historia, canvasmaker=CanvasNumerado)
-    return buffer.getvalue()
+    return montar_pdf(historia, f"{APP_NOME} — Diagnóstico {diag.nome}")

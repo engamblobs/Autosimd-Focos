@@ -26,7 +26,7 @@ import shapely
 from shapely.geometry import shape
 
 from core.config import URL_PAINEL_DO_FOGO_WFS
-from core.rede import SemDadosAoVivo, obter_json
+from core.rede import SemDadosAoVivo, formato_esperado, obter_json
 
 CAMADA_EVENTOS = "painel_do_fogo:mv_evento_filtro"
 CAMADA_INDICADORES = "painel_do_fogo:mv_indicadores_queimadas"
@@ -62,11 +62,12 @@ def buscar_frentes(limites, obter=obter_json) -> dict:
     do cone e ponto do vento (pedido de 25/11/2026)."""
     dados = _wfs({"typeNames": CAMADA_FRENTES, "bbox": _bbox(limites), "count": "10000"}, obter)
     partes: dict[int, list] = {}
-    for f in dados["features"]:
-        p, geom = f.get("properties") or {}, f.get("geometry")
-        if geom and p.get("id_evento") is not None:
-            partes.setdefault(int(p["id_evento"]), []).append(shapely.make_valid(shape(geom)))
-    return {ev: shapely.union_all(g) for ev, g in partes.items()}
+    with formato_esperado("Painel do Fogo"):
+        for f in dados["features"]:
+            p, geom = f.get("properties") or {}, f.get("geometry")
+            if geom and p.get("id_evento") is not None:
+                partes.setdefault(int(p["id_evento"]), []).append(shapely.make_valid(shape(geom)))
+        return {ev: shapely.union_all(g) for ev, g in partes.items()}
 
 
 def buscar_eventos(limites, obter=obter_json, recorte=None, com_passagens: bool = True) -> EventosDeFogo:
@@ -74,19 +75,20 @@ def buscar_eventos(limites, obter=obter_json, recorte=None, com_passagens: bool 
     (fica só o evento que toca nele)."""
     dados = _wfs({"typeNames": CAMADA_EVENTOS, "bbox": _bbox(limites), "count": "5000"}, obter)
     linhas = []
-    for f in dados["features"]:
-        p, geom = f.get("properties") or {}, f.get("geometry")
-        if not geom or p.get("id_status_evento") not in STATUS:
-            continue
-        geometria = shapely.make_valid(shape(geom))
-        if recorte is not None and not geometria.intersects(recorte):
-            continue
-        linhas.append({"id_evento": int(p["id_evento"]), "status": STATUS[p["id_status_evento"]],
-                       "inicio": pd.to_datetime(p.get("dt_minima"), utc=True),
-                       "ultima_deteccao": pd.to_datetime(p.get("dt_maxima"), utc=True),
-                       "deteccoes": int(p.get("qtd_deteccoes") or 0),
-                       "area_km2": float(p.get("area_total_evento") or 0.0),
-                       "geometria": geometria})
+    with formato_esperado("Painel do Fogo"):
+        for f in dados["features"]:
+            p, geom = f.get("properties") or {}, f.get("geometry")
+            if not geom or p.get("id_status_evento") not in STATUS:
+                continue
+            geometria = shapely.make_valid(shape(geom))
+            if recorte is not None and not geometria.intersects(recorte):
+                continue
+            linhas.append({"id_evento": int(p["id_evento"]), "status": STATUS[p["id_status_evento"]],
+                           "inicio": pd.to_datetime(p.get("dt_minima"), utc=True),
+                           "ultima_deteccao": pd.to_datetime(p.get("dt_maxima"), utc=True),
+                           "deteccoes": int(p.get("qtd_deteccoes") or 0),
+                           "area_km2": float(p.get("area_total_evento") or 0.0),
+                           "geometria": geometria})
     eventos = pd.DataFrame(linhas, columns=["id_evento", "status", "inicio", "ultima_deteccao", "deteccoes",
                                             "area_km2", "geometria"])
     passagens = buscar_passagens(list(eventos["id_evento"]), obter) if com_passagens else None
@@ -102,11 +104,13 @@ def buscar_passagens(ids: list[int], obter=obter_json) -> pd.DataFrame:
         lote = ",".join(str(int(x)) for x in ids[i:i + 200])
         dados = _wfs({"typeNames": CAMADA_INDICADORES, "propertyName": ",".join(CAMPOS_INDICADORES),
                       "CQL_FILTER": f"id_evento IN ({lote})"}, obter)
-        partes.append(pd.DataFrame([f.get("properties") or {} for f in dados["features"]],
-                                   columns=CAMPOS_INDICADORES))
-    df = pd.concat(partes, ignore_index=True)
-    df["dt_passagem"] = pd.to_datetime(df["dt_passagem"], utc=True)
-    return df.sort_values(["id_evento", "dt_passagem"]).reset_index(drop=True)
+        with formato_esperado("Painel do Fogo"):
+            partes.append(pd.DataFrame([f.get("properties") or {} for f in dados["features"]],
+                                       columns=CAMPOS_INDICADORES))
+    with formato_esperado("Painel do Fogo"):
+        df = pd.concat(partes, ignore_index=True)
+        df["dt_passagem"] = pd.to_datetime(df["dt_passagem"], utc=True)
+        return df.sort_values(["id_evento", "dt_passagem"]).reset_index(drop=True)
 
 
 def resumo_por_evento(ev: EventosDeFogo, horas: int = 24) -> pd.DataFrame:

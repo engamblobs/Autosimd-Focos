@@ -9,14 +9,12 @@ Sala de Informações e Monitoramento de Desastres (SIMD) — Coordenadoria Esta
 
 O AutoSIMD-FOCOS automatiza a análise histórica de focos de calor detectados por satélite (BDQueimadas/INPE) e gera, em poucos segundos, um diagnóstico territorial pronto para apoiar o planejamento de prevenção e combate a incêndios florestais.
 
-Situação: **v0.15 (27/11/2026)** — modo dashboard para TV (Panorama do Estado e diagnóstico de município), localidades vulneráveis a fogo e fumaça com boletim em PDF, e o diagnóstico em PDF resumido e completo. A v0.14 trouxe a interface nova (tema próprio, páginas em abas, boletim do cenário); a v0.13 trouxe os mapas de anomalia e o mapa interativo; a v0.12, o cenário atual do estado; a v0.11 reorganizou o v0.10 no modelo do AutoSIMD-DESASTRE.
+Situação: **v0.16 (29/11/2026)** — o programa abre no dashboard; tela cheia centralizada (tabelas inteiras e legíveis na TV); comparativo semanal em sequência, com linha do tempo; painel esquerdo novo (ícones, seta única, downloads no rodapé); diagnóstico processado ao escolher o município. A v0.15 trouxe o modo dashboard para TV, as localidades vulneráveis a fogo e fumaça e o PDF resumido e completo; a v0.14 trouxe a interface nova (tema próprio, páginas em abas, boletim do cenário); a v0.13 trouxe os mapas de anomalia e o mapa interativo; a v0.12, o cenário atual do estado; a v0.11 reorganizou o v0.10 no modelo do AutoSIMD-DESASTRE.
 
 > [!IMPORTANT]
 > **Desenvolvido com Inteligência Artificial.** Todo o código deste programa foi desenvolvido com a utilização de ferramentas de Inteligência Artificial, com acompanhamento, revisão e testes realizados pelos técnicos de Defesa Civil da CEDEC/PA. Os resultados são produzidos automaticamente a partir de bases públicas oficiais e devem ser interpretados por profissionais habilitados. A identidade visual (logo do AutoSIMD-FOCOS) também foi gerada com IA (ChatGPT).
 
 ## Prévia
-
-Veja como é o programa antes de instalar (telas reais, com os dados de São Félix do Xingu – PA).
 
 **Panorama do Estado** — página inicial: focos das últimas 24 horas e da última semana sobre imagem de satélite, com a recorrência do mês, indicadores e abas de municípios, anomalias e estatísticas.
 
@@ -30,7 +28,7 @@ Veja como é o programa antes de instalar (telas reais, com os dados de São Fé
 
 <p align="center"><img src="docs/imagens/previa/03_dashboard.png" alt="Modo dashboard do diagnóstico" width="900"></p>
 
-**Modo dashboard — Panorama do Estado** — o cenário do estado numa tela: estado e região no título, indicadores das últimas 24 horas e da semana, mapa interativo, focos por semana, sazonalidade, municípios da última semana, anomalia do mês, municípios acima da máxima e estatísticas.
+**Modo dashboard — Panorama do Estado** — o cenário do estado numa tela: estado e região no título, indicadores das últimas 24 horas e da semana, mapa interativo, municípios acima da máxima (tabela no botão 📋), sazonalidade, municípios da última semana, anomalia do mês e estatísticas — com o comparativo semanal que volta pelos meses e anos anteriores. Os downloads ficam no botão de download do rodapé do painel esquerdo.
 
 <p align="center"><img src="docs/imagens/previa/04_panorama_dashboard.png" alt="Modo dashboard do Panorama do Estado" width="900"></p>
 
@@ -43,8 +41,6 @@ Veja como é o programa antes de instalar (telas reais, com os dados de São Fé
 <p align="center"><img src="docs/imagens/previa/06_boletim_localidades_pdf.png" alt="Páginas do boletim das localidades sob risco" width="900"></p>
 
 ## O que o programa faz
-
-Você escolhe **o território** e **o período de anos**, clica em **Processar Diagnóstico Completo** e o sistema gera:
 
 - **Resumo executivo** — focos no ano, posição no ranking nacional e estadual do ano, participação no total do estado, variação em relação ao ano anterior e **densidade média anual (focos/km²/ano)**.
 - **Gráficos** — Top 5 municípios do estado, evolução anual dos focos e padrão sazonal (distribuição mensal).
@@ -69,6 +65,7 @@ Versões publicadas (detalhes em [Releases](https://github.com/engamblobs/Autosi
 
 | Versão | Data | Destaques |
 |---|---|---|
+| v0.16 | 29/11/2026 | Abre no dashboard; tela cheia centralizada com a página desfocada; comparativo semanal em sequência com linha do tempo; caixas alinhadas; painel esquerdo com ícones, seta única e downloads no rodapé; processamento automático |
 | v0.15 | 27/11/2026 | Modo dashboard (para TV) no Panorama do Estado e no diagnóstico de município; localidades vulneráveis a fogo e fumaça (Painel do Fogo, vento e PM2,5) com boletim em PDF; PDF resumido e completo |
 | v0.14 | 23/11/2026 | Interface nova: tema próprio, páginas em abas, boletim do cenário atual |
 | v0.13 | 29/10/2026 | Mapas de anomalia, mapa interativo e de localização, recordes |
@@ -94,26 +91,14 @@ Versões publicadas (detalhes em [Releases](https://github.com/engamblobs/Autosi
 
 Na página de Releases, a versão mais recente aparece no topo com a etiqueta **Latest**. Em **Assets**, clique no arquivo `AutoSIMD-FOCOS_v<versão>.zip` para baixar. Os arquivos *Source code (zip)* e *Source code (tar.gz)* contêm apenas o código-fonte, sem as bases de dados, e **não servem para instalar** o programa.
 
-### Conferir o arquivo baixado
-
-Cada Release mostra o código **SHA256** do `.zip` (no texto da versão e ao lado do arquivo, em *Assets*). Antes de extrair, abra o PowerShell na pasta onde está o arquivo e digite:
-
-```powershell
-Get-FileHash .\AutoSIMD-FOCOS_v<versão>.zip
-```
-
-O código da coluna **Hash** tem que ser **igual** ao publicado (maiúsculas ou minúsculas não importam). Se for diferente, não use o arquivo: apague-o e avise a SIMD/CEDEC-PA.
-
 ## Instalação no Windows
-
-Não é preciso instalar Python: o pacote já traz tudo.
 
 **Requisitos:** Windows 10 ou 11 (64 bits) e cerca de 2 GB livres em disco. Internet só para buscar os focos novos do INPE e para a imagem de satélite do cenário atual — sem ela, o sistema funciona com a base que já tem.
 
-1. Baixe o arquivo `AutoSIMD-FOCOS_v<versão>.zip` (≈ 325 MB) na **[página oficial de Releases](https://github.com/engamblobs/Autosimd-Focos/releases/latest)**, conforme a seção [Download oficial](#download-oficial), e [confira o SHA256](#conferir-o-arquivo-baixado).
+1. Baixe o arquivo `AutoSIMD-FOCOS_v<versão>.zip` (≈ 325 MB) na **[página oficial de Releases](https://github.com/engamblobs/Autosimd-Focos/releases/latest)**, conforme a seção [Download oficial](#download-oficial).
 2. Clique com o botão direito no arquivo baixado → **Extrair tudo…** e escolha uma pasta sua (ex.: `C:\AutoSIMD-FOCOS`). **Não execute de dentro do .zip** — extraia primeiro. Evite "Arquivos de Programas": o sistema precisa gravar a base atualizada na própria pasta.
 3. Abra a pasta extraída e dê dois cliques em **`Iniciar_AutoSIMD-FOCOS.bat`**.
-4. Se o Windows exibir *"O Windows protegeu o computador"* e o SHA256 do .zip conferiu, clique em **Mais informações → Executar assim mesmo**.
+4. Se o Windows exibir *"O Windows protegeu o computador"* e o arquivo veio da página oficial, clique em **Mais informações → Executar assim mesmo**.
 5. Uma janela preta abre e, em alguns segundos, o sistema aparece no navegador (endereço `http://127.0.0.1:8521`; se essa porta estiver em uso, o sistema usa a próxima livre — 8522, 8523…). Pode ser usado ao mesmo tempo que outros sistemas da SIMD.
 6. Na primeira execução é criado o atalho **AutoSIMD-FOCOS v<versão>** na Área de Trabalho — use-o nas próximas vezes.
 

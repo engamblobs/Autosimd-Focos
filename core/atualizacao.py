@@ -24,7 +24,7 @@ import re
 import shutil
 import threading
 import time
-import urllib.request
+import warnings
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -36,8 +36,10 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 from core.config import (
-    APP_NOME, APP_VERSAO, BASES_DIR, NOME_FOCOS_PARQUET, VALORES_VAZIOS, caminho_ti, caminho_uc, pasta_municipios,
+    BASES_DIR, NOME_FOCOS_PARQUET, VALORES_VAZIOS, caminho_ti, caminho_uc, pasta_municipios,
 )
+from core.arquivos import gravar_atomico
+from core.rede import ler_url
 from core.territorios import carregar_areas_protegidas, indice_por_poligono, municipios_brasil
 
 URL_DIARIO = "https://dataserver-coids.inpe.br/queimadas/queimadas/focos/csv/diario/Brasil/"
@@ -50,7 +52,11 @@ ARQUIVO_NOWCAST = "nowcast.json"            # liga/desliga do nowcast (separado 
 CICLO_NOWCAST_H = 4                         # com o nowcast ligado, busca a cada 4 h
 REPETIR_PENDENTE_MIN = 30                   # sem internet / falha: tenta de novo em 30 min
 MARGEM_DIA_FECHADO = timedelta(hours=30)   # dia d fechado se baixado depois de d 00:00 UTC + 30 h
-TEMPO_REDE_S = 120
+TEMPO_REDE_S = 120                          # por operação de rede
+MAX_BYTES_INDICE = 5 * 1024 ** 2            # página de índice do servidor
+PRAZO_INDICE_S = 300
+MAX_BYTES_CSV = 1024 ** 3                   # o CSV mensal do Brasil tem ~100 MB: folga de 10×
+PRAZO_CSV_S = 45 * 60                       # por arquivo; abaixo da trava vencida (TRAVA_VENCIDA_S = 1 h)
 TRAVA_VENCIDA_S = 3600
 PADRAO_DIARIO = re.compile(r"focos_diario_br_(\d{8})\.csv")
 PADRAO_MENSAL = re.compile(r"focos_mensal_br_(\d{6})\.csv")
@@ -94,17 +100,31 @@ def agora_utc() -> datetime:
 
 
 def ler_controle(bases_dir: Path | None = None) -> dict:
+    """Controle da atualização; ausente ou corrompido = ``{}`` (corrompido: aviso e cópia em ``.corrompido``,
+    porque a próxima atualização regrava o arquivo)."""
     caminho = Path(bases_dir or BASES_DIR) / ARQUIVO_CONTROLE
-    if not caminho.exists():
+    try:
+        controle = json.loads(caminho.read_text(encoding="utf-8"))
+    except FileNotFoundError:
         return {}
-    return json.loads(caminho.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as erro:
+        controle, motivo = None, erro
+    else:
+        motivo = "não é um objeto JSON"
+    if isinstance(controle, dict):
+        return controle
+    copia = caminho.with_name(caminho.name + ".corrompido")
+    try:
+        shutil.copy2(caminho, copia)
+    except OSError:
+        pass
+    warnings.warn(f"{caminho.name} corrompido ({motivo}); cópia em {copia.name}. A próxima busca no INPE "
+                  "refaz o controle a partir da base.", stacklevel=2)
+    return {}
 
 
 def gravar_controle(controle: dict, bases_dir: Path | None = None):
-    caminho = Path(bases_dir or BASES_DIR) / ARQUIVO_CONTROLE
-    temporario = caminho.with_suffix(".tmp")
-    temporario.write_text(json.dumps(controle, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(temporario, caminho)
+    gravar_atomico(Path(bases_dir or BASES_DIR) / ARQUIVO_CONTROLE, json.dumps(controle, ensure_ascii=False, indent=2))
 
 
 def ultimo_dia_da_base(caminho_parquet: Path) -> date:
@@ -128,16 +148,10 @@ def situacao_da_base(bases_dir: Path | None = None) -> dict:
 
 # ---------------------------------------------------------- Servidor do INPE
 
-def abrir_url(url: str, timeout: int = TEMPO_REDE_S):
-    pedido = urllib.request.Request(url, headers={"User-Agent": f"{APP_NOME}/{APP_VERSAO}"})
-    return urllib.request.urlopen(pedido, timeout=timeout)
-
-
 def listar(url: str) -> list[str]:
     """Nomes dos .csv da página de índice do servidor."""
     try:
-        with abrir_url(url) as resposta:
-            html = resposta.read().decode("utf-8", "replace")
+        html = ler_url(url, TEMPO_REDE_S, MAX_BYTES_INDICE, PRAZO_INDICE_S).decode("utf-8", "replace")
     except OSError as erro:
         raise SemConexao(f"Não foi possível acessar {url}: {erro}") from erro
     return sorted(set(re.findall(r'href="(focos_[a-z]+_br_\d+\.csv)"', html)))
@@ -147,8 +161,8 @@ def baixar(url: str, destino: Path):
     """Baixa para ``destino`` (arquivo temporário até terminar)."""
     temporario = destino.with_name(destino.name + ".parcial")
     try:
-        with abrir_url(url) as resposta, open(temporario, "wb") as arquivo:
-            shutil.copyfileobj(resposta, arquivo, length=1 << 20)
+        with open(temporario, "wb") as arquivo:
+            ler_url(url, TEMPO_REDE_S, MAX_BYTES_CSV, PRAZO_CSV_S, destino=arquivo)
     except OSError as erro:
         temporario.unlink(missing_ok=True)
         raise SemConexao(f"Falha ao baixar {url}: {erro}") from erro
@@ -454,8 +468,7 @@ def nowcast_ligado(bases_dir: Path | None = None) -> bool:
 
 
 def gravar_nowcast(ligado: bool, bases_dir: Path | None = None):
-    caminho = Path(bases_dir or BASES_DIR) / ARQUIVO_NOWCAST
-    caminho.write_text(json.dumps({"ligado": bool(ligado)}), encoding="utf-8")
+    gravar_atomico(Path(bases_dir or BASES_DIR) / ARQUIVO_NOWCAST, json.dumps({"ligado": bool(ligado)}))
 
 
 class AtualizadorFocos:
@@ -473,6 +486,8 @@ class AtualizadorFocos:
         self._agora = agora_fn
         self._trava = threading.Lock()
         self._pedido = threading.Event()
+        self._pedido_completo = False          # algum pedido além de "só vento" (busca no INPE)
+        self._vento_pendente: list[str] = []   # estados que entraram na chave do vento e ainda não foram buscados
         self._thread = None
         self.estado = {"em_execucao": False, "etapa": "", "inicio": None, "proxima": None, "gatilho": None,
                        "ultimo_resultado": None, "ultimo_fim": None, "vento": None}
@@ -493,25 +508,57 @@ class AtualizadorFocos:
                     self.estado["proxima"] = None
 
     def definir_vento(self, ligado: bool, estado: str | None):
-        """Chave do vento (P40): ligada = busca agora (junto com a do INPE) e em cada coleta do nowcast."""
-        from core.vento import gravar_chave_vento
-        gravar_chave_vento(ligado, estado, self.bases_dir)
-        if ligado:
-            self.solicitar("vento")
-
-    def _coletar_vento(self):
-        from core.config import DADOS_AO_VIVO
-        from core.vento import chave_vento, coletar_vento
-        chave = chave_vento(self.bases_dir)
-        if not (chave["ligado"] and chave["estado"] and DADOS_AO_VIVO):
+        """Chave do vento (P40): ligada = busca o vento do estado agora (sem refazer a busca no INPE) e em
+        cada coleta do nowcast; desligada = esquece os estados."""
+        from core.vento import gravar_chave_vento, pedir_vento
+        if not ligado or not estado:
+            gravar_chave_vento(ligado, estado, self.bases_dir)
             return
-        self._progresso(f"Buscando o vento de {chave['estado']} (Open-Meteo)")
-        try:
-            frase = coletar_vento(chave["estado"], self.bases_dir)
-        except Exception as erro:            # a thread nunca pode morrer
-            frase = f"Vento: erro inesperado ({erro})"
+        if pedir_vento(estado, self.bases_dir, substituir_antigo=True):
+            self._pedir_vento(estado)
+
+    def acompanhar_vento(self, estado: str) -> bool:
+        """Chave ligada e página aberta num estado que não está na lista: passa a buscar o vento dele também.
+
+        Nunca tira o estado de outra sessão (senão duas sessões em estados diferentes regravariam a chave sem
+        parar). Devolve True se o estado entrou na lista.
+        """
+        from core.vento import chave_vento, pedir_vento
+        chave = chave_vento(self.bases_dir)
+        if not chave["ligado"] or estado in chave["estados"]:
+            return False
+        if pedir_vento(estado, self.bases_dir, substituir_antigo=False):
+            self._pedir_vento(estado)
+            return True
+        return False
+
+    def _pedir_vento(self, estado: str):
         with self._trava:
-            self.estado["vento"] = frase
+            if estado not in self._vento_pendente:
+                self._vento_pendente.append(estado)
+        self._pedido.set()
+
+    def _coletar_vento(self, estados: list[str] | None = None):
+        """Vento dos ``estados`` (padrão: todos os da chave), o mais recente primeiro, dividindo o teto de
+        quadrículas por coleta entre eles."""
+        from core.config import DADOS_AO_VIVO
+        from core.vento import LIMITE_QUADRICULAS, chave_vento, coletar_vento
+        chave = chave_vento(self.bases_dir)
+        if not (chave["ligado"] and DADOS_AO_VIVO):
+            return
+        lista = [e for e in (estados or chave["estados"]) if e in chave["estados"]]
+        if not lista:
+            return
+        frases = []
+        for estado in reversed(lista):
+            self._progresso(f"Buscando o vento de {estado} (Open-Meteo)")
+            try:
+                frases.append(coletar_vento(estado, self.bases_dir,
+                                            limite=max(1, LIMITE_QUADRICULAS // len(chave["estados"]))))
+            except Exception as erro:            # a thread nunca pode morrer
+                frases.append(f"Vento: erro inesperado ({erro})")
+        with self._trava:
+            self.estado["vento"] = " · ".join(frases)
 
     def iniciar(self, buscar_ao_abrir: bool = True):
         with self._trava:
@@ -523,8 +570,10 @@ class AtualizadorFocos:
             self.solicitar("abertura do programa")
 
     def solicitar(self, gatilho: str):
+        """Pede uma busca completa (INPE + vento) à thread."""
         with self._trava:
             self.estado["gatilho"] = gatilho
+            self._pedido_completo = True
         self._pedido.set()
 
     def instantaneo(self) -> dict:
@@ -544,6 +593,8 @@ class AtualizadorFocos:
             resultado = self._atualizar_fn(self.bases_dir, progresso=self._progresso)
         except Exception as erro:            # a thread nunca pode morrer
             resultado = ResultadoAtualizacao("erro", f"Erro inesperado na atualização: {erro}")
+        with self._trava:
+            self._vento_pendente.clear()         # a coleta abaixo já busca todos os estados da chave
         self._coletar_vento()
         agora = self._agora()
         with self._trava:
@@ -559,13 +610,20 @@ class AtualizadorFocos:
                 self.estado["proxima"] = None
         return resultado
 
+    def _atender_pedido(self):
+        """Um passo da thread: busca completa (pedida ou agendada) ou só o vento dos estados novos."""
+        self._pedido.clear()
+        with self._trava:
+            completo, self._pedido_completo = self._pedido_completo, False
+            vento, self._vento_pendente = self._vento_pendente, []
+            proxima = self.estado["proxima"]
+        if completo or (proxima is not None and self._agora() >= proxima):
+            self.executar_uma_vez()
+        elif vento:
+            self._coletar_vento(vento)
+
     def _laco(self):
         while True:
             self._pedido.wait(timeout=30)
-            pedido = self._pedido.is_set()
-            self._pedido.clear()
-            with self._trava:
-                proxima = self.estado["proxima"]
-            if pedido or (proxima is not None and self._agora() >= proxima):
-                self.executar_uma_vez()
+            self._atender_pedido()
 

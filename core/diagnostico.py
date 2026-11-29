@@ -18,14 +18,14 @@ from datetime import date, timedelta
 import pandas as pd
 
 from core.config import TIPO_TI, TIPO_UC, TOP_ESTADO
-from core.focos import da_uf, no_periodo, valido
+from core.focos import da_uf, no_periodo, uf_predominante, valido
 from core.regioes import SEM_REGIAO, regiao_do_municipio, tipo_regiao, titulo_regiao
 from core.territorios import area_km2, contar_focos_na_area
+from core import texto
 from core.texto import fmt_percentual
 
-MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
-         "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"]
-MESES_CURTOS = [m[:3] for m in MESES]
+MESES = texto.MESES                 # apelidos (a lista fica em core.texto)
+MESES_CURTOS = texto.MESES_CURTOS
 CAMPO_AREA = {TIPO_UC: "UC", TIPO_TI: "TI"}
 COLUNAS_RANKING = ["focos", "ultimo_mes", "ultima_semana"]
 
@@ -117,14 +117,6 @@ def _variacao(atual: int, anterior: int | None) -> float | None:
     if not anterior:
         return None
     return (atual - anterior) / anterior * 100
-
-
-def _sigla_uf(focos: pd.DataFrame, padrao: str | None = None) -> str | None:
-    siglas = focos["SIGLA_UF"]
-    siglas = siglas[valido(siglas)]
-    if not siglas.empty:
-        return siglas.mode().iloc[0]
-    return padrao.upper() if padrao and len(padrao) == 2 else None
 
 
 # ---------------------------------------------------------------- Município
@@ -239,7 +231,7 @@ def diagnosticar_municipio(df: pd.DataFrame, estado: str, municipio: str, ano_in
     focos_estado = da_uf(periodo, estado)
     focos_estado = focos_estado[valido(focos_estado["NM_MUN"])]
     focos = focos_estado[focos_estado["NM_MUN"] == municipio]
-    sigla_uf = _sigla_uf(focos_estado, estado)
+    sigla_uf = uf_predominante(focos_estado, estado)
     fim = fim_dos_dados(periodo, ano_fim)
 
     estado_ano = focos_estado[focos_estado["ano"] == ano_fim]
@@ -329,7 +321,7 @@ def diagnosticar_area(df: pd.DataFrame, tipo: str, nome: str, ano_inicio: int, a
     nome = nome.strip().upper()
     periodo = no_periodo(df, ano_inicio, ano_fim)
     focos = periodo[periodo[CAMPO_AREA[tipo]] == nome]
-    sigla_uf = _sigla_uf(focos)
+    sigla_uf = uf_predominante(focos)
     fim = fim_dos_dados(periodo, ano_fim)
     focos_estado = periodo[periodo["SIGLA_UF"] == sigla_uf] if sigla_uf else periodo.iloc[0:0]
     return DiagnosticoArea(tipo=tipo, nome=nome, ano_inicio=ano_inicio, ano_fim=ano_fim, poligono=poligono,

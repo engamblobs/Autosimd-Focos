@@ -156,9 +156,12 @@ def test_coleta_do_vento(tmp_path):
     import shutil
     from core import vento
     shutil.copy(config.AMOSTRAS_BASES / config.NOME_FOCOS_PARQUET, tmp_path / config.NOME_FOCOS_PARQUET)
-    assert vento.chave_vento(tmp_path) == {"ligado": False, "estado": None}
+    assert vento.chave_vento(tmp_path) == {"ligado": False, "estado": None, "estados": []}
     vento.gravar_chave_vento(True, "Pará", tmp_path)
-    assert vento.chave_vento(tmp_path) == {"ligado": True, "estado": "Pará"}
+    assert vento.chave_vento(tmp_path) == {"ligado": True, "estado": "Pará", "estados": ["Pará"]}
+    (tmp_path / vento.ARQUIVO_CHAVE_VENTO).write_text('{"ligado": true, "estado": "Amapá"}', encoding="utf-8")
+    assert vento.chave_vento(tmp_path)["estados"] == ["Amapá"]          # formato antigo do vento.json
+    vento.gravar_chave_vento(True, "Pará", tmp_path)
 
     sigla, pontos = vento.quadriculas_com_focos("Pará", tmp_path)
     assert sigla == "PA" and 0 < len(pontos) <= vento.LIMITE_QUADRICULAS
@@ -194,7 +197,7 @@ def test_thread_so_busca_vento_com_a_chave_ligada(tmp_path, monkeypatch):
     from core.atualizacao import AtualizadorFocos, ResultadoAtualizacao
     chamadas = []
     monkeypatch.setattr(config, "DADOS_AO_VIVO", True)
-    monkeypatch.setattr(vento, "coletar_vento", lambda estado, pasta: chamadas.append(estado) or "Vento: ok")
+    monkeypatch.setattr(vento, "coletar_vento", lambda estado, pasta, **k: chamadas.append(estado) or "Vento: ok")
     at = AtualizadorFocos(tmp_path, atualizar_fn=lambda *a, **k: ResultadoAtualizacao("em_dia", "ok"))
     at.executar_uma_vez()
     assert chamadas == [] and at.estado["vento"] is None
@@ -321,3 +324,121 @@ def test_pdf_e_pacote_da_vulnerabilidade(municipio, ao_vivo):
     assert nome_zip == nome.replace(".pdf", ".zip")
     geo = json.loads(zipfile.ZipFile(io.BytesIO(conteudo)).read("localidades.geojson"))
     assert len(geo["features"]) == len(loc)
+
+
+def test_vento_de_duas_sessoes_sem_pingue_pongue(tmp_path, monkeypatch):
+    """B4: duas sessões em estados diferentes com o vento ligado não ficam regravando a chave nem disparando
+    buscas sem parar; o pedido só de vento não refaz a atualização do INPE."""
+    from core import vento
+    from core.atualizacao import AtualizadorFocos, ResultadoAtualizacao
+    monkeypatch.setattr(config, "DADOS_AO_VIVO", True)
+    coletas, buscas_inpe = [], []
+    monkeypatch.setattr(vento, "coletar_vento", lambda estado, pasta, **k: coletas.append(estado) or "Vento: ok")
+    at = AtualizadorFocos(tmp_path, atualizar_fn=lambda *a, **k: buscas_inpe.append(1)
+                          or ResultadoAtualizacao("em_dia", "ok"))
+
+    at.definir_vento(True, "Pará")                     # sessão A liga a chave no Pará
+    at._atender_pedido()
+    gravada = (tmp_path / vento.ARQUIVO_CHAVE_VENTO).read_text(encoding="utf-8")
+    for _ in range(3):                                 # A (Pará) e B (Amazonas) alternam execuções da página
+        for estado in ("Amazonas", "Pará"):
+            at.acompanhar_vento(estado)
+            at._atender_pedido()
+    assert coletas == ["Pará", "Amazonas"]             # cada estado buscado uma vez
+    assert buscas_inpe == []                           # só vento: o INPE não é consultado de novo
+    assert vento.chave_vento(tmp_path)["estados"] == ["Pará", "Amazonas"]
+    assert (tmp_path / vento.ARQUIVO_CHAVE_VENTO).read_text(encoding="utf-8") != gravada
+
+    # a coleta de cada ciclo (abertura/nowcast) busca os dois estados
+    coletas.clear()
+    at.executar_uma_vez()
+    assert sorted(coletas) == ["Amazonas", "Pará"] and buscas_inpe == [1]
+
+    # desligar limpa os estados
+    at.definir_vento(False, "Pará")
+    assert vento.chave_vento(tmp_path) == {"ligado": False, "estado": None, "estados": []}
+
+
+def test_vento_acompanha_no_maximo_alguns_estados(tmp_path, monkeypatch):
+    """Acompanhar o estado da página nunca tira outro estado da lista (senão voltaria o pingue-pongue)."""
+    from core import vento
+    from core.atualizacao import AtualizadorFocos, ResultadoAtualizacao
+    monkeypatch.setattr(vento, "coletar_vento", lambda estado, pasta, **k: "Vento: ok")
+    at = AtualizadorFocos(tmp_path, atualizar_fn=lambda *a, **k: ResultadoAtualizacao("em_dia", "ok"))
+    at.definir_vento(True, "Pará")
+    estados = ["Amazonas", "Amapá", "Acre", "Roraima"]
+    for estado in estados:
+        at.acompanhar_vento(estado)
+    lista = vento.chave_vento(tmp_path)["estados"]
+    assert lista == ["Pará", *estados][:vento.LIMITE_ESTADOS_VENTO]
+    at.definir_vento(True, "Roraima")                  # escolha explícita (chave) entra no lugar do mais antigo
+    assert vento.chave_vento(tmp_path)["estados"][-1] == "Roraima"
+    assert len(vento.chave_vento(tmp_path)["estados"]) == vento.LIMITE_ESTADOS_VENTO
+
+
+def test_resposta_fora_do_formato_vira_sem_dados():
+    """B6: campo faltando ou de tipo errado na resposta do serviço = SemDadosAoVivo (aviso), nunca traceback."""
+    from core.open_meteo import vento_horario
+    from core.painel_do_fogo import buscar_eventos, buscar_frentes
+    from core.rede import SemDadosAoVivo
+    sem_id = {"features": [{"properties": {"id_status_evento": 1},
+                            "geometry": {"type": "Point", "coordinates": [-52, -6]}}]}
+    with pytest.raises(SemDadosAoVivo):
+        buscar_eventos((-53, -7, -51, -5), obter=lambda *a, **k: sem_id, com_passagens=False)
+    geometria_ruim = {"features": [{"properties": {"id_evento": 1}, "geometry": {"type": "Bolha"}}]}
+    with pytest.raises(SemDadosAoVivo):
+        buscar_frentes((-53, -7, -51, -5), obter=lambda *a, **k: geometria_ruim)
+    with pytest.raises(SemDadosAoVivo):
+        vento_horario([(-52, -6)], obter=lambda *a, **k: {"hourly": ["não", "é", "dicionário"]})
+
+
+def test_busca_ao_vivo_trocada_sai_da_fila():
+    """B8: trocar de município descarta a busca anterior; a que ainda não começou sai da fila do executor
+    compartilhado (não ocupa a vez das buscas de outras sessões)."""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    from core.vulnerabilidade import substituir_busca
+    liberar = threading.Event()
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        ocupado = executor.submit(liberar.wait)                      # a única vaga está ocupada
+        buscas = {}
+        f1, p1 = substituir_busca(buscas, ("Pará", "A"), lambda p: executor.submit(lambda: "A"))
+        assert substituir_busca(buscas, ("Pará", "A"), lambda p: executor.submit(lambda: "outra")) == (f1, p1)
+        f2, _ = substituir_busca(buscas, ("Pará", "B"), lambda p: executor.submit(lambda: "B"))
+        assert f1.cancelled() and list(buscas) == [("Pará", "B")] and p1 == {"fracao": 0.0}
+        liberar.set()
+        assert f2.result(timeout=5) == "B" and ocupado.result(timeout=5)
+
+
+def test_planilha_da_vulnerabilidade_sem_formulas(municipio, ao_vivo):
+    """B10: nome vindo das bases que começa com "=" vai como texto na planilha do pacote, não como fórmula."""
+    import io
+    import zipfile
+
+    import openpyxl
+    from core.relatorio_vulnerabilidade import pacote_vulnerabilidade
+    geom, loc = municipio
+    loc = loc.copy()
+    loc.loc[0, "nome"] = '=HYPERLINK("http://exemplo.invalido","x")'
+    vazio = pd.DataFrame(columns=["lon", "lat", "data", "ano"])
+    a = v.analisar(loc, geom, vazio, "2024-12-31", vazio, list(range(2016, 2025)), ao_vivo["eventos"],
+                   ao_vivo["vento_eventos"], ao_vivo["pm25"], agora=MOMENTO)
+    conteudo, _ = pacote_vulnerabilidade(b"%PDF", "x.pdf", a, {})
+    livro = openpyxl.load_workbook(io.BytesIO(zipfile.ZipFile(io.BytesIO(conteudo)).read("localidades_e_eventos.xlsx")))
+    formulas = [c.coordinate for aba in livro.worksheets for linha in aba.iter_rows() for c in linha
+                if c.data_type == "f"]
+    assert formulas == []
+    assert any(c.value == loc.loc[0, "nome"] for linha in livro["Todas as localidades"].iter_rows() for c in linha)
+
+
+def test_planilha_segura():
+    import io
+
+    import openpyxl
+    from core.texto import planilha_segura
+    conteudo = planilha_segura({"A": pd.DataFrame({"nome": ["=1+1", "ok"]}),
+                                "B": pd.DataFrame({"x": [1]}, index=["linha"])}, com_indice={"B"})
+    livro = openpyxl.load_workbook(io.BytesIO(conteudo))
+    assert livro.sheetnames == ["A", "B"]
+    assert livro["A"]["A2"].value == "=1+1" and livro["A"]["A2"].data_type == "s"
+    assert livro["B"]["A2"].value == "linha"

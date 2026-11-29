@@ -77,8 +77,9 @@ Regras em `docs/07` §8. Os mesmos dados aparecem em 4 formas: tela (tabelas + g
 |---|---|---|
 | Mês a mês (ano × mês, mínimo, média, máximo) | Tabela com destaques | Tabela com destaques (amarelo `#FFD54F` = menor diferente de 0, vermelho `#E53935` = maior; zero não é destacado; linhas de resumo `#FBC02D`/`#FB8C00`/`#E53935`) |
 | Dia a dia (mês escolhido, ano de referência e anterior) | Tabela | Tabela em duas partes |
-| Comparativo mensal, semanal, 1º semestre, 2º semestre | Barras do ano de referência (azul) + linhas máximo (vermelho), média (laranja), mínimo (verde); dica, zoom horizontal, legenda clicável; tabela em "Ver tabela" | Mesmo gráfico (matplotlib) |
-| Acumulado mensal | Linhas cinza de cada ano, faixa cinza dos percentis, média (laranja), ano de referência (azul), anterior (roxo), mais intenso (vermelho tracejado), menos intenso (verde tracejado) | Mesmo gráfico |
+| Comparativo mensal, 1º semestre, 2º semestre | Barras do ano de referência (azul) + linhas máximo (vermelho), média (laranja), mínimo (verde); dica, zoom horizontal, legenda clicável; tabela em "Ver tabela" | Mesmo gráfico (matplotlib) |
+| Comparativo semanal (pedido de 28/11/2026) | **Em sequência**: todas as semanas do período, com a data no eixo (dd/mm–dd/mm) e as faixas dos meses ("Novembro 2026"); barras = focos da semana; linhas = máximo, média e mínimo da mesma semana nos demais anos do período. Abre nas últimas 13 semanas do ano de referência (botões 13 semanas · 6 meses · 1 ano · 2 anos · Período todo); embaixo, a linha do tempo do período: arrastar a seleção leva aos meses e anos anteriores, esticar muda o intervalo, e o eixo dos focos se ajusta às semanas mostradas. "Ver tabela" = todas as semanas, a mais recente primeiro (`core.estatisticas.semanas_em_sequencia`, `graficos_estatisticas.interativo_semanal_em_sequencia`) | Comparativo semanal do ano de referência (53 semanas), como antes |
+| Acumulado anual (antes "Acumulado mensal"; 29/11/2026) | Linhas cinza de cada ano, faixa cinza dos percentis, média (laranja), ano de referência (azul), anterior (roxo), mais intenso (vermelho tracejado), menos intenso (verde tracejado) | Mesmo gráfico |
 
 Parâmetros ajustáveis na tela: ano de referência, mês do dia a dia, faixa de percentis (também da sazonalidade), janela do mais/menos intenso, linhas dos comparativos e linhas de cada ano no acumulado.
 
@@ -137,7 +138,7 @@ Regras em `docs/07` §13. Na tela e no boletim em PDF (§9.1).
 
 Desde 27/11/2026 vai no pacote do diagnóstico (pasta `vulnerabilidade/`) e anexado ao PDF completo — sem botão próprio na seção. **Sem a tabela dos eventos de fogo** (pedido de 27/11/2026): a página 3 traz só a contagem dos eventos e os gráficos; a lista completa fica na planilha. Como ficou (o que mudou em relação à proposta abaixo): a hora do cabeçalho é a de Belém; o mapa encolhe para caber na página 1 (municípios compridos); a severidade mostra os ativos primeiro; as faixas de PM2,5 são as do IQAR da CONAMA 491/2018 (P45), não as da OMS. O boletim tem 4 a 6 páginas conforme o tamanho das tabelas.
 
-Pacote .zip: o PDF, `localidades.geojson` (ponto, classe, risco, motivo, perfil, PM2,5 e qualidade do ar…), `eventos_de_fogo.geojson`, `cones_fogo_fumaca.geojson`, `localidades_e_eventos.xlsx` (abas Prioridade, Todas as localidades, Eventos) e `figuras/*.png`.
+Pacote .zip: o PDF, `localidades.geojson` (ponto, classe, risco, motivo, perfil, PM2,5 e qualidade do ar…), `eventos_de_fogo.geojson`, `cones_fogo_fumaca.geojson`, `localidades_e_eventos.xlsx` (abas Prioridade, Todas as localidades, Eventos; como toda planilha do programa, gerada por `core.texto.planilha_segura`: texto que começa com "=" vai como texto, não como fórmula) e `figuras/*.png`.
 
 Proposta original:
 
@@ -152,6 +153,8 @@ No pacote .zip junto: o PDF, GeoJSON das localidades com a classe, dos eventos e
 
 ## 10. Visualização dashboard do diagnóstico de município (pedido de 27/11/2026)
 
+**Ajustes de 28/11/2026, 3ª rodada:** o mesmo painel (» / «, ícones, downloads no rodapé) no legado e em Bases de dados; botões de página no lugar das bolinhas; todos os botões no modelo do "Visualização dashboard" (o ⇄ dos cartões deixou de ser vermelho); letras e botões maiores no painel aberto. **Ajustes de 28/11/2026 (painel esquerdo):** » abre e « recolhe (um botão só; sem "☰", "« Recolher o painel" nem o botão de esconder do Streamlit no dashboard); dashboard ⇄ legado num botão só, com ícone de painel em blocos ou de janela; download no rodapé, acima do ⋯; Bases de dados dentro do ⋯; sem 🚀 — escolher o município no título já processa. O texto abaixo descreve a rodada anterior.
+
 **Ajustes de 27/11/2026 (2ª rodada):** o painel esquerdo recolhido é uma coluna de botões-ícone desenhada à parte (☰ abre; 🏠 🔥 🗂️ navegam, a página aberta fica realçada; 📄 volta ao legado; 🚀 processa; ⬇️ pacote; ⋯ abre num balão a base INPE e o "Sobre") — antes os controles eram escondidos por CSS e sobravam caixas e bolinhas soltas. O título "ESTADO: / Município" são duas **caixas de seleção** com cara de título: trocar o estado carrega os municípios dele e espera ("Escolha o município…"); escolher o município processa o diagnóstico (sem baixar o pacote). Sem diagnóstico aberto, a página mostra o título e o mapa do estado. No dashboard o estado e o município não aparecem no painel esquerdo (nem aberto); os valores de estado, município, período e navegação continuam na sessão quando os widgets somem (`CHAVES_DO_PAINEL`), e o legado abre com a mesma escolha.
 
 Painel único para TV (letras maiores: números do resumo em 2,3 rem, título do município em 3 rem, textos ~1,05 rem), sem o cabeçalho institucional (o rodapé fica). Duas colunas independentes, como no modelo do usuário:
@@ -160,7 +163,7 @@ Painel único para TV (letras maiores: números do resumo em 2,3 rem, título do
 |---|---|
 | Mapa de localização + "ESTADO: Município" e o período | Resumo executivo (6 indicadores) |
 | Sazonalidade mensal (média, p10–p90 e o ano) | Três cartões de mapa: **densidade** (⇄ alterna acumulada → do ano final → **por trimestre**, que ocupa a linha inteira), **recorrência** e **anomalia** (⇄ quantidade → localização → combinada; sem 3 anos de referência, um aviso) |
-| Estatísticas no modelo INPE, interativas como no legado: parâmetros no botão ⚙️, abre no "Acumulado mensal"; a tabela mês a mês tem altura fixa (rola para baixo e para o lado) e o botão de tela cheia da própria tabela mostra a planilha inteira | Mapa da vulnerabilidade (camadas, SWIR, GeoJSON dos cones) com a legenda, e a porcentagem da busca ao vivo no canto inferior esquerdo até terminar |
+| Estatísticas no modelo INPE, interativas como no legado: parâmetros no botão ⚙️, abre no "Acumulado anual"; a tabela mês a mês tem altura fixa (rola para baixo e para o lado) e o botão de tela cheia da própria tabela mostra a planilha inteira | Mapa da vulnerabilidade (camadas, SWIR, GeoJSON dos cones) com a legenda, e a porcentagem da busca ao vivo no canto inferior esquerdo até terminar |
 | Comparativo na região (dois cliques no município = diagnóstico dele) | Localidades por risco (dois cliques na localidade = mapa vai até ela) |
 
 As figuras são as mesmas do legado e do PDF (cache da sessão); o pacote .zip fica no painel esquerdo (⬇️).
@@ -168,4 +171,25 @@ As figuras são as mesmas do legado e do PDF (cache da sessão); o pacote .zip f
 
 ## 11. Dashboard do Panorama do Estado (pedido de 27/11/2026)
 
-Mesmo modelo do §10, ligado pelo mesmo botão 📺/📄 (o modo vale para as duas páginas). Esquerda: título com duas caixas de seleção ("PARÁ:" e a região — "Estado inteiro" ou uma Região de Integração/Imediata) e o período no botão 📅; focos por semana no último trimestre (interativo); sazonalidade do estado; estatísticas no modelo INPE (interativas, compactas); caixa com o relatório e o pacote do cenário e os focos em GeoJSON. Direita: indicadores do cenário (24 h e semana); mapa interativo (clique num município = diagnóstico); municípios da última semana (dois cliques = diagnóstico) ao lado do mapa de anomalia do mês (⇄ quantidade → localização → combinada); municípios acima da máxima com a sazonalidade ao lado (um clique na tabela troca). As caixas do título usam chaves próprias (`pan_estado_tv`, `pan_regiao_tv`) copiadas para as do legado (`pan_estado`, `pan_regiao`): com a mesma chave, a caixa mostrava o texto antigo. No painel recolhido do Panorama não há 🚀.
+Mesmo modelo do §10, ligado pelo mesmo botão 📺/📄 (o modo vale para as duas páginas). Esquerda: título com duas caixas de seleção ("PARÁ:" e a região — "Estado inteiro" ou uma Região de Integração/Imediata) e o período no botão 📅; **municípios acima da máxima histórica no mês** (pedido de 28/11/2026: só a sazonalidade do município escolhido na lista; a tabela fica no botão **📋 Tabela (N)**, como os ⚙️ Parâmetros das estatísticas, e um clique nela troca o município); sazonalidade do estado; estatísticas no modelo INPE (interativas, compactas, com o comparativo semanal em sequência — §5). Direita: indicadores do cenário (24 h e semana); mapa interativo (clique num município = diagnóstico); municípios da última semana (dois cliques = diagnóstico) ao lado do mapa de anomalia do mês (⇄ quantidade → localização → combinada). **Downloads** (relatório e pacote do cenário e focos em GeoJSON) no botão **📥 Downloads do cenário** do painel esquerdo (📥 no painel recolhido), não mais numa caixa do painel. O gráfico "focos por semana no último trimestre" saiu do dashboard (o comparativo semanal mostra as mesmas semanas, com data); continua no legado e nos PDFs. As caixas do título usam chaves próprias (`pan_estado_tv`, `pan_regiao_tv`) copiadas para as do legado (`pan_estado`, `pan_regiao`): com a mesma chave, a caixa mostrava o texto antigo. No painel recolhido do Panorama não há 🚀.
+
+
+## 12. Tela cheia e caixas alinhadas nos dashboards (pedido de 28/11/2026)
+
+**29/11/2026:** mapa de abertura do Diagnóstico com a altura da janela (`max(300 px, 100vh − 440 px)`, `st.container(key="mapa_tela_toda")`); título do dashboard com linha mais alta (o Firefox cortava o acento de "PARÁ").
+
+**Tela cheia** (botão de expandir de qualquer imagem, gráfico, mapa ou tabela, nas duas visualizações): o item sai do lugar com um zoom rápido (0,22 s) para o centro da tela, num cartão branco sobre a página desfocada, e volta ao lugar ao fechar (botão, Esc ou clique fora do cartão). Feito em `app.py` (`_JS_TELA_CHEIA` + regras `.tc-*` do CSS), sobre a tela cheia do próprio Streamlit.
+
+| Item | Em tela cheia |
+|---|---|
+| Imagem (figuras do matplotlib) | Largura da tela, altura até caber |
+| Gráfico interativo (Altair) | Largura da tela; reduzido (zoom) até caber inteiro na altura |
+| Mapa interativo (pydeck) | 92 % da largura × 90 % da altura da tela |
+| Tabela | Tela inteira, letra 35 % maior (legível na TV), rola para baixo |
+| Tabela mês a mês das estatísticas | Inteira na tela (todos os anos e as linhas Mínimo/Média/Máximo), com a letra ajustada a isso (`st.container(key="tabela_ajustada_...")`) |
+
+**Caixas alinhadas** (todas as visualizações dashboard): as colunas lado a lado terminam na mesma linha; o último item de cada coluna (caixa, tabela) cresce até o fim dela. As tabelas "Municípios com focos na última semana" (Panorama) e "Localidades por risco" (município) esticam até o fim da coluna (`height="stretch"`, mínimo de 320 px).
+
+**Comparativo semanal** (§5): a largura do gráfico com a linha do tempo é medida no navegador (`st.container(key="medir_...")` + `largura_medida`), porque gráficos em duas partes não esticam sozinhos; ocupa a caixa toda.
+
+Tabelas mês a mês e dia a dia: célula sem dado = "-".

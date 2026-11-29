@@ -9,7 +9,7 @@ Todos desenham o limite oficial do território (IBGE, CNUC ou FUNAI). Quem chama
 import matplotlib
 
 matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
+from core.graficos_base import nova_figura  # noqa: E402
 import numpy as np  # noqa: E402
 from matplotlib.colors import LinearSegmentedColormap  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
@@ -18,12 +18,12 @@ from matplotlib.ticker import FuncFormatter  # noqa: E402
 
 from core.config import KERNEL_MAX_CRUZES, TAMANHO_CELULA_KM  # noqa: E402
 from core.fundo_satelite import (  # noqa: E402
-    CREDITO_SATELITE, lonlat_para_mercator, mercator_para_lat, mercator_para_lon, mosaico,
+    CREDITO_SATELITE, lonlat_para_mercator, mercator_para_lat, mercator_para_lon, mosaico, para_mercator,
 )
 from core.grade import Grade, fmt_km, grade_do_territorio, nota_grade, recorrencia  # noqa: E402
 from core.kernel import densidade_kernel  # noqa: E402
 from core.territorios import CORES_AREAS_PROTEGIDAS, poligonos_de  # noqa: E402
-from core.texto import fmt_inteiro, fmt_numero  # noqa: E402
+from core.texto import MESES_MINUSCULOS, fmt_inteiro, fmt_numero  # noqa: E402
 
 COR_LIMITE = "#1E88E5"
 FUNDO = "#F8F9FA"
@@ -145,10 +145,10 @@ def mapa_dispersao(focos_ano, poligono, nome: str, ano_fim: int, areas: list[dic
     if areas:
         linhas_legenda = (len(areas) + 1) // 2
         altura_legenda = 0.45 + 0.2 * linhas_legenda
-        fig, (ax, ax_legenda) = plt.subplots(2, 1, figsize=(9, 7 + altura_legenda), dpi=180,
+        fig, (ax, ax_legenda) = nova_figura(2, 1, figsize=(9, 7 + altura_legenda), dpi=180,
                                              gridspec_kw={"height_ratios": [7, altura_legenda]})
     else:
-        fig, ax = plt.subplots(figsize=(9, 7), dpi=180)
+        fig, ax = nova_figura(figsize=(9, 7), dpi=180)
     _acabamento(ax)
     limites = desenhar_limite(ax, poligono)
     if areas:
@@ -168,7 +168,7 @@ def mapa_dispersao(focos_ano, poligono, nome: str, ano_fim: int, areas: list[dic
 
 def mapa_densidade(focos, poligono, nome: str, ano_inicio: int, ano_fim: int):
     """Mapa 2: densidade de kernel dos focos acumulados no período."""
-    fig, ax = plt.subplots(figsize=(9, 7), dpi=180)
+    fig, ax = nova_figura(figsize=(9, 7), dpi=180)
     _acabamento(ax)
     limites = desenhar_limite(ax, poligono)
     k = _kernel(ax, fig, focos, poligono, limites)
@@ -183,7 +183,7 @@ def mapa_densidade(focos, poligono, nome: str, ano_inicio: int, ano_fim: int):
 
 def mapa_recorrencia(focos, poligono, ano_inicio: int, ano_fim: int):
     """Mapa 3: em quantos anos do período cada célula da grade (proporcional ao território) teve fogo."""
-    fig, ax = plt.subplots(figsize=(9, 7), dpi=180)
+    fig, ax = nova_figura(figsize=(9, 7), dpi=180)
     _acabamento(ax)
     limites = desenhar_limite(ax, poligono)
     grade = None
@@ -208,7 +208,7 @@ def mapa_trimestral(focos, poligono, nome: str, ano_inicio: int, ano_fim: int):
     focos = focos[focos["mes"].between(1, 12)]
     if focos.empty:
         return None
-    fig, eixos = plt.subplots(2, 2, figsize=(12, 10), dpi=180)
+    fig, eixos = nova_figura(2, 2, figsize=(12, 10), dpi=180)
     ultimo = None
     for ax, (titulo, meses) in zip(eixos.flatten(), TRIMESTRES.items()):
         _acabamento(ax)
@@ -237,9 +237,38 @@ COR_LIMITE_SATELITE = "#00E5FF"
 CORES_AREAS_SATELITE = {"UC": "#76FF03", "TI": "#FFAB40"}
 
 
-def _em_mercator(geom):
-    from shapely import transform
-    return transform(geom, lambda xy: np.column_stack(lonlat_para_mercator(xy[:, 0], xy[:, 1])))
+def eixos_sobre_satelite(ax, geom_mercator, margem: float, fundo: bool, cor_sem_imagem: str = FUNDO):
+    """Prepara o mapa sobre a imagem de satélite: limites do território (Web Mercator) com ``margem`` (fração),
+    mosaico Sentinel-2 se ``fundo`` (e houver internet), contorno do território e proporção 1:1.
+    Devolve a imagem (``None`` = sem imagem; o fundo fica ``cor_sem_imagem``)."""
+    min_x, min_y, max_x, max_y = geom_mercator.bounds
+    margem_x, margem_y = (max_x - min_x) * margem, (max_y - min_y) * margem
+    ax.set_xlim(min_x - margem_x, max_x + margem_x)
+    ax.set_ylim(min_y - margem_y, max_y + margem_y)
+    imagem = None
+    if fundo:
+        imagem = mosaico((float(mercator_para_lon(min_x - margem_x)), float(mercator_para_lat(min_y - margem_y)),
+                          float(mercator_para_lon(max_x + margem_x)), float(mercator_para_lat(max_y + margem_y))))
+    if imagem is not None:
+        ax.imshow(imagem[0], extent=imagem[1], origin="upper", zorder=0, interpolation="bilinear")
+    else:
+        ax.set_facecolor(cor_sem_imagem)
+    for parte in poligonos_de(geom_mercator):
+        x, y = parte.exterior.xy
+        ax.plot(x, y, color=COR_LIMITE_SATELITE if imagem is not None else COR_LIMITE, linewidth=1.8, zorder=5)
+    ax.set_aspect("equal")
+    return imagem
+
+
+def finalizar_mapa_satelite(fig, ax, imagem):
+    """Eixos em graus (o desenho está em Web Mercator), layout e crédito da imagem (ou o aviso sem internet).
+    Chamar depois do título e da legenda."""
+    ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{mercator_para_lon(v):.1f}"))
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{mercator_para_lat(v):.1f}"))
+    ax.tick_params(labelsize=7)
+    fig.tight_layout(rect=(0, 0.03, 1, 1))
+    _nota(fig, CREDITO_SATELITE if imagem is not None else
+          "Imagem de satélite indisponível (sem conexão com a internet).", centro=True)
 
 
 def mapa_recentes(recentes, poligono, nome: str, ultimo_dia, dias: int, areas: list[dict] | None = None,
@@ -251,30 +280,16 @@ def mapa_recentes(recentes, poligono, nome: str, ultimo_dia, dias: int, areas: l
     """
     from core import config
     fundo = config.FUNDO_SATELITE if fundo is None else fundo
-    fig, ax = plt.subplots(figsize=(9, 7), dpi=150)
+    fig, ax = nova_figura(figsize=(9, 7), dpi=150)
     imagem = None
     if poligono is not None:
-        geom = _em_mercator(poligono)
-        min_x, min_y, max_x, max_y = geom.bounds
-        margem_x, margem_y = (max_x - min_x) * 0.05, (max_y - min_y) * 0.05
-        ax.set_xlim(min_x - margem_x, max_x + margem_x)
-        ax.set_ylim(min_y - margem_y, max_y + margem_y)
-        if fundo:
-            lon0, lat0 = mercator_para_lon(min_x - margem_x), mercator_para_lat(min_y - margem_y)
-            lon1, lat1 = mercator_para_lon(max_x + margem_x), mercator_para_lat(max_y + margem_y)
-            imagem = mosaico((float(lon0), float(lat0), float(lon1), float(lat1)))
-        if imagem is not None:
-            ax.imshow(imagem[0], extent=imagem[1], origin="upper", zorder=0, interpolation="bilinear")
-        for parte in poligonos_de(geom):
-            x, y = parte.exterior.xy
-            ax.plot(x, y, color=COR_LIMITE_SATELITE if imagem is not None else COR_LIMITE, linewidth=1.8, zorder=5)
+        imagem = eixos_sobre_satelite(ax, para_mercator(poligono), 0.05, fundo)
         for area in areas or []:
             cor = CORES_AREAS_SATELITE[area["tipo"]] if imagem is not None else CORES_AREAS_PROTEGIDAS[area["tipo"]]
-            for parte in poligonos_de(_em_mercator(area["recorte"])):
+            for parte in poligonos_de(para_mercator(area["recorte"])):
                 x, y = parte.exterior.xy
                 ax.plot(x, y, color=cor, linewidth=0.9, zorder=4, linestyle="-" if area["tipo"] == "UC" else "--")
-        ax.set_aspect("equal")
-    if imagem is None:
+    else:
         ax.set_facecolor(FUNDO)
     px, py = lonlat_para_mercator(recentes["lon"], recentes["lat"]) if len(recentes) else ([], [])
     px, py = np.asarray(px), np.asarray(py)
@@ -288,24 +303,18 @@ def mapa_recentes(recentes, poligono, nome: str, ultimo_dia, dias: int, areas: l
                   title="Idade do foco", title_fontsize=7)
     else:
         _sem_dados(ax, f"Sem focos nos últimos {dias} dias")
-    ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{mercator_para_lon(v):.1f}"))
-    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{mercator_para_lat(v):.1f}"))
-    ax.tick_params(labelsize=7)
     ax.set_title(f"Focos nos últimos {dias} dias até {ultimo_dia:%d/%m/%Y} — {nome} ({fmt_inteiro(len(recentes))} focos)",
                  fontsize=11, fontweight="bold")
-    fig.tight_layout(rect=(0, 0.03, 1, 1))
-    _nota(fig, CREDITO_SATELITE if imagem is not None else
-          "Imagem de satélite indisponível (sem conexão com a internet).", centro=True)
+    finalizar_mapa_satelite(fig, ax, imagem)
     return fig
 
 
-MESES_NOME = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro",
-              "novembro", "dezembro"]
+MESES_NOME = MESES_MINUSCULOS       # apelido (a lista fica em core.texto)
 
 
 def mapa_recorrencia_mes(rec, poligono, nome: str, dia):
     """Recorrência dos focos no mês (grade proporcional) com os focos da última semana por cima (PDF do cenário)."""
-    fig, ax = plt.subplots(figsize=(9, 7), dpi=150)
+    fig, ax = nova_figura(figsize=(9, 7), dpi=150)
     _acabamento(ax)
     desenhar_limite(ax, poligono)
     periodo = f"{rec.anos[0]}–{rec.anos[-1]}" if rec.anos else "sem anos anteriores"
@@ -331,7 +340,8 @@ COR_UF_DESTAQUE = "#FFB74D"
 COR_TERRITORIO_LOCALIZACAO = "#D32F2F"
 
 
-def _preencher(ax, geom, **estilo):
+def preencher_poligono(ax, geom, **estilo):
+    """Cada polígono de ``geom`` como uma área preenchida (``matplotlib.patches.Polygon``)."""
     from matplotlib.patches import Polygon as PoligonoMpl
 
     for parte in poligonos_de(geom):
@@ -347,14 +357,14 @@ def mapa_localizacao(sigla_uf: str | None, territorio, nome: str, municipios=(),
     from core.territorios import limites_uf
 
     ufs = limites_uf() if ufs is None else ufs
-    fig, (ax_br, ax_uf) = plt.subplots(1, 2, figsize=(10, 4.6), dpi=150, gridspec_kw={"width_ratios": [1, 1.25]})
+    fig, (ax_br, ax_uf) = nova_figura(1, 2, figsize=(10, 4.6), dpi=150, gridspec_kw={"width_ratios": [1, 1.25]})
     for ax in (ax_br, ax_uf):
         ax.set_facecolor("#EAF2F8")
         ax.set_xticks([])
         ax.set_yticks([])
     for sigla, (_, geom) in ufs.items():
         destaque = sigla == sigla_uf
-        _preencher(ax_br, geom, facecolor=COR_UF_DESTAQUE if destaque else "#F5F5F5", edgecolor="#757575",
+        preencher_poligono(ax_br, geom, facecolor=COR_UF_DESTAQUE if destaque else "#F5F5F5", edgecolor="#757575",
                    linewidth=0.8 if destaque else 0.4, zorder=3 if destaque else 2)
         c = geom.representative_point()
         ax_br.text(c.x, c.y, sigla, fontsize=5, ha="center", va="center", color="#424242", zorder=4)
@@ -371,13 +381,13 @@ def mapa_localizacao(sigla_uf: str | None, territorio, nome: str, municipios=(),
 
     uf = ufs.get(sigla_uf)
     if uf is not None:
-        _preencher(ax_uf, uf[1], facecolor="#FFF3E0", edgecolor="#5D4037", linewidth=1.0, zorder=1)
+        preencher_poligono(ax_uf, uf[1], facecolor="#FFF3E0", edgecolor="#5D4037", linewidth=1.0, zorder=1)
     for _, _, geom in municipios:
         for parte in poligonos_de(geom):
             x, y = parte.exterior.xy
             ax_uf.plot(x, y, color="#BDBDBD", linewidth=0.3, zorder=2)
     if territorio is not None:
-        _preencher(ax_uf, territorio, facecolor=COR_TERRITORIO_LOCALIZACAO, edgecolor="#7F0000", linewidth=0.8,
+        preencher_poligono(ax_uf, territorio, facecolor=COR_TERRITORIO_LOCALIZACAO, edgecolor="#7F0000", linewidth=0.8,
                    alpha=0.85, zorder=3)
     referencia = uf[1] if uf is not None else territorio
     if referencia is not None:
@@ -431,7 +441,7 @@ def mapa_anomalia(an, tipo: str, poligono, nome: str, compacto: bool = False):
 
     from core.anomalias import DISTANCIA_GRUPO_KM, NIVEIS_SIGNIFICANCIA, grupos_significativos
 
-    fig, ax = plt.subplots(figsize=(4.6, 4.4) if compacto else (9, 7.6), dpi=150)
+    fig, ax = nova_figura(figsize=(4.6, 4.4) if compacto else (9, 7.6), dpi=150)
     fig.subplots_adjust(top=0.86, bottom=0.24 if compacto else 0.2)
     _acabamento(ax)
     desenhar_limite(ax, poligono)

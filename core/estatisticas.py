@@ -17,9 +17,10 @@ from datetime import date, timedelta
 import numpy as np
 import pandas as pd
 
-MESES_CURTOS = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"]
-MESES_TABELA = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
-                "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"]
+from core import texto
+
+MESES_CURTOS = texto.MESES_CURTOS   # apelidos (a lista fica em core.texto)
+MESES_TABELA = texto.MESES
 # unidade → (rótulo do eixo, dias por bloco; None = mês do calendário)
 UNIDADES = {"mensal": ("Mês", None), "semanal": ("Semana", 7), "semestre1": ("Semana do semestre", 7),
             "semestre2": ("Semana do semestre", 7)}
@@ -289,6 +290,39 @@ def tabela_comparativo_exibicao(est: EstatisticasMunicipio, unidade: str) -> pd.
     tabela["media"] = tabela["media"].round(1)
     return tabela.rename(columns={"periodo": rotulo, "referencia": str(est.ano_referencia), "minimo": "Mínimo",
                                   "media": "Média", "maximo": "Máximo"})
+
+
+def semanas_em_sequencia(est: EstatisticasMunicipio) -> pd.DataFrame:
+    """Todas as semanas do período em ordem (pedido de 28/11/2026: o comparativo semanal rola para os meses e
+    anos anteriores). Mesmas semanas do comparativo semanal (blocos de 7 dias a partir de 1º/01; a 53ª tem 1 ou 2
+    dias). Para cada semana: os focos e o mínimo, a média e o máximo **da mesma semana nos demais anos do
+    período** (como no comparativo semanal do ano de referência). Só as semanas que a base cobre; o fim da
+    última semana com dados é o último dia da base.
+
+    Colunas: ano, semana, inicio, fim, focos, minimo, media, maximo."""
+    anos = list(est.mensal.index)
+    matriz = matriz_periodos(est.focos, anos, "semanal", est.inicio_dados, est.fim_dados)
+    linhas = []
+    for ano in anos:
+        demais = matriz.drop(index=ano)
+        minimo, media, maximo = demais.min(), demais.mean(), demais.max()
+        for semana, inicio, fim in _blocos(ano, "semanal"):
+            focos = matriz.loc[ano, semana]
+            if pd.isna(focos):
+                continue
+            linhas.append({"ano": ano, "semana": semana, "inicio": inicio, "fim": min(fim, est.fim_dados),
+                           "focos": focos, "minimo": minimo[semana], "media": media[semana],
+                           "maximo": maximo[semana]})
+    return pd.DataFrame(linhas, columns=["ano", "semana", "inicio", "fim", "focos", "minimo", "media", "maximo"])
+
+
+def tabela_semanas_exibicao(semanas: pd.DataFrame) -> pd.DataFrame:
+    """Tabela do comparativo semanal em sequência (mais recente primeiro)."""
+    tabela = semanas.iloc[::-1].copy()
+    tabela.insert(0, "Semana", [f"{i:%d/%m/%Y}–{f:%d/%m/%Y}" for i, f in zip(tabela["inicio"], tabela["fim"])])
+    tabela["media"] = tabela["media"].round(1)
+    return tabela.drop(columns=["ano", "semana", "inicio", "fim"]).rename(columns={
+        "focos": "Focos", "minimo": "Mínimo", "media": "Média", "maximo": "Máximo"}).reset_index(drop=True)
 
 
 def tabela_acumulado_exibicao(est: EstatisticasMunicipio) -> pd.DataFrame:

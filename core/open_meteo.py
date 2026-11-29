@@ -8,7 +8,7 @@ Uma consulta aceita vários pontos (latitude e longitude separadas por vírgula)
 import pandas as pd
 
 from core.config import URL_OPEN_METEO, URL_OPEN_METEO_AR
-from core.rede import SemDadosAoVivo, obter_json
+from core.rede import SemDadosAoVivo, formato_esperado, obter_json
 
 LOTE = 100
 VARIAVEIS_VENTO = ["wind_speed_10m", "wind_direction_10m", "wind_gusts_10m"]
@@ -29,14 +29,15 @@ def _consultar(url: str, pontos, variaveis: list[str], extra: dict, obter=obter_
             "longitude": ",".join(f"{lon:.4f}" for lon, _ in lote),
             "hourly": ",".join(variaveis), "timezone": "GMT", **extra})
         respostas = resposta if isinstance(resposta, list) else [resposta]
-        if len(respostas) != len(lote) or any("hourly" not in r for r in respostas):
+        if len(respostas) != len(lote) or any(not isinstance(r, dict) or "hourly" not in r for r in respostas):
             raise SemDadosAoVivo(f"Resposta inesperada do Open-Meteo ({url}).")
-        for k, r in enumerate(respostas):
-            horas = r["hourly"]
-            tabela = pd.DataFrame({v: horas.get(v) for v in variaveis})
-            tabela.insert(0, "hora", pd.to_datetime(horas["time"]))
-            tabela.insert(0, "ponto", inicio + k)
-            linhas.append(tabela)
+        with formato_esperado("Open-Meteo"):
+            for k, r in enumerate(respostas):
+                horas = r["hourly"]
+                tabela = pd.DataFrame({v: horas.get(v) for v in variaveis})
+                tabela.insert(0, "hora", pd.to_datetime(horas["time"]))
+                tabela.insert(0, "ponto", inicio + k)
+                linhas.append(tabela)
         inicio += len(lote)
     return pd.concat(linhas, ignore_index=True) if linhas else pd.DataFrame(columns=["ponto", "hora", *variaveis])
 

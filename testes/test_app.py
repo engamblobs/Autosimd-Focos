@@ -14,11 +14,19 @@ TEMPO = 120
 DIAGNOSTICO = "🔥 Diagnóstico"
 
 
+BASES = "🗂️ Bases de dados"
+
+
 def rodar(pagina=DIAGNOSTICO) -> AppTest:
-    """Abre o programa (página inicial = Panorama do Estado) e vai para ``pagina``."""
+    """Abre o programa (página inicial = Panorama do Estado), passa para o legado (o programa abre no dashboard
+    desde 29/11/2026; os testes do legado partem dele) e vai para ``pagina``."""
     at = AppTest.from_file(APP, default_timeout=TEMPO).run()
-    if pagina:
-        at.sidebar.radio[0].set_value(pagina).run()
+    if at.sidebar.button(key="botao_modo").proto.icon == ":material/browser_updated:":
+        at.sidebar.button(key="botao_modo").click().run()
+    if pagina == BASES:                         # pedido de 28/11/2026: Bases de dados fica dentro do ⋯
+        at.sidebar.button(key="botao_bases").click().run()
+    elif pagina:                                # páginas = botões do painel (pedido de 28/11/2026)
+        at.sidebar.button(key=f"menu_pagina_{['🏠 Panorama do Estado', DIAGNOSTICO].index(pagina)}").click().run()
     assert not at.exception, at.exception
     return at
 
@@ -29,18 +37,21 @@ def textos(at) -> str:
 
 
 def processar(at) -> AppTest:
-    botao = next(b for b in at.sidebar.button if b.label.startswith("🚀 Processar"))
-    botao.click().run()
+    """Pedido de 28/11/2026: sem botão de processar; escolher o território já processou o diagnóstico."""
     assert not at.exception, at.exception
+    assert at.session_state["analise"], "a escolha do território devia processar o diagnóstico"
     return at
 
 
 def test_tela_inicial():
     at = rodar()
-    assert at.sidebar.radio[1].value == config.TIPO_MUNICIPIO
+    assert at.sidebar.radio(key="diag_tipo").value == config.TIPO_MUNICIPIO
     assert at.sidebar.selectbox[0].value == "Pará"                  # estado padrão
     assert at.sidebar.slider[0].value == (2023, 2024)
-    assert "Processar Diagnóstico Completo" in textos(at)
+    assert at.sidebar.selectbox[1].value is None                    # espera a escolha do município
+    assert "o diagnóstico é processado sozinho" in textos(at)
+    assert not any("Processar" in b.label for b in at.sidebar.button)
+    assert at.sidebar.checkbox[0].value is False                    # baixar sozinho só se pedir
 
 
 def test_diagnostico_municipio():
@@ -61,9 +72,10 @@ def test_diagnostico_municipio():
 
 def test_diagnostico_municipio_com_download_automatico():
     at = rodar()
+    at.sidebar.checkbox[0].check().run()
     at.sidebar.selectbox[1].set_value("NOVO PROGRESSO").run()
     processar(at)
-    assert any("iniciado automaticamente" in s.value for s in at.success)
+    assert any("download do pacote completo" in t.value for t in at.toast)
 
 
 def test_municipio_fora_do_para_usa_a_regiao_imediata():
@@ -85,7 +97,8 @@ def test_municipio_sem_limite_avisa():
 
 def test_diagnostico_terra_indigena():
     at = rodar()
-    at.sidebar.radio[1].set_value(config.TIPO_TI).run()
+    at.sidebar.radio(key="diag_tipo").set_value(config.TIPO_TI).run()
+    at.sidebar.checkbox[0].check().run()                            # baixar sozinho (opcional desde 28/11/2026)
     at.sidebar.selectbox[0].set_value("KAYAPÓ (23001)").run()
     processar(at)
     metricas = {m.label: m.value for m in at.metric}
@@ -94,14 +107,14 @@ def test_diagnostico_terra_indigena():
     assert metricas["Posição entre as TIs do estado (PA)"] == "1º de 46"
     assert "Cenário Atual (nowcast diário)" in textos(at)                                       # P23
     assert "Estatísticas de Focos Ativos (modelo Programa Queimadas/INPE)" in textos(at)      # P14
-    assert any("iniciado automaticamente" in s.value for s in at.success)                    # P7
+    assert any("download do pacote completo" in t.value for t in at.toast)                    # P7
     assert at.get("download_button")
 
 
 @pytest.mark.parametrize("tipo", [config.TIPO_UC, config.TIPO_TI])
 def test_opcoes_de_areas_protegidas(tipo):
     at = rodar()
-    at.sidebar.radio[1].set_value(tipo).run()
+    at.sidebar.radio(key="diag_tipo").set_value(tipo).run()
     assert not at.exception
     assert "NONE" not in at.sidebar.selectbox[0].options
 
@@ -149,9 +162,12 @@ def test_resultado_continua_na_tela_e_some_ao_mudar_o_territorio():
     processar(at)
     at.run()                                                        # outra interação qualquer
     assert {m.label: m.value for m in at.metric}["Focos em 2024"] == "4.787"
-    at.sidebar.selectbox[1].set_value("ALTAMIRA").run()
-    assert not at.metric
-    assert "Processar Diagnóstico Completo" in textos(at)
+    at.sidebar.selectbox[1].set_value("ALTAMIRA").run()               # outro município: processa sozinho
+    assert not at.exception, at.exception
+    assert at.session_state["analise"][2] == "ALTAMIRA"
+    assert {m.label: m.value for m in at.metric}["Focos em 2024"] != "4.787"
+    at.sidebar.slider[0].set_value((2024, 2024)).run()                # mudar o período refaz o diagnóstico
+    assert at.session_state["analise"][3:] == (2024, 2024)
 
 
 def test_nowcast_e_painel_da_base():
@@ -224,7 +240,8 @@ def test_toggle_nowcast_liga_e_busca(bases_temporarias, monkeypatch):
 
 def test_panorama_do_estado():
     at = rodar(None)
-    assert "Panorama do Estado" in at.sidebar.radio[0].value
+    assert at.session_state["navegacao"] == "🏠 Panorama do Estado"
+    assert at.sidebar.button(key="menu_pagina_0").label == "Panorama do Estado"
     assert at.selectbox(key="pan_estado").value == "Pará"
     metricas = {m.label: m.value for m in at.metric}
     assert metricas["Focos em 2024"] == "56.069"
@@ -290,13 +307,14 @@ def test_vulnerabilidade_no_diagnostico(monkeypatch):
     assert any(t.label == "Vulnerabilidade (protótipo)" for t in at.tabs)
     at.button(key="vul_buscar").click().run()
     assert not at.exception, at.exception
+    _esperar_busca_ao_vivo(at)                       # B6: o botão refaz a busca em segundo plano
     assert "Eventos de fogo perto do município (Painel do Fogo)" in textos(at)
     assert len(set(usadas)) == 5                                  # eventos, frentes, passagens, vento, PM2,5
-    assert any(d.proto.label.startswith("⬇️ Cones em GeoJSON") for d in at.get("download_button"))
+    assert any(d.proto.label.endswith("Cones em GeoJSON") for d in at.get("download_button"))
     # pedido de 27/11/2026: sem botão próprio do boletim; ele vai no pacote e anexado ao PDF completo
     assert not any(b.key == "vul_gerar_pdf" for b in at.button)
     rotulos = {d.proto.label: d for d in at.sidebar.get("download_button")}
-    assert {"📄 Diagnóstico resumido (PDF)", "📑 Diagnóstico completo (PDF)", "📦 Pacote completo (.zip)"} <= set(rotulos)
+    assert {"Diagnóstico resumido (PDF)", "Diagnóstico completo (PDF)", "Pacote completo (.zip)"} <= set(rotulos)
     import io
     import zipfile
     pacote_ = at.session_state["figuras_cache"]["pacote"][1]
@@ -315,10 +333,19 @@ def test_modo_dashboard_do_municipio():
     assert not at.exception, at.exception
     assert at.session_state["modo_dashboard"] is True
     # recolhido (pedido de 27/11/2026): só a coluna de botões-ícone, sem caixas nem bolinhas de seleção
-    assert [b.label for b in at.sidebar.button] == ["☰", "🏠", "🔥", "🗂️", "📄", "🚀"]
+    # pedido de 28/11/2026: seta », páginas (Bases de dados fica no ⋯), dashboard ⇄ legado; sem o 🚀
+    icones = [(b.key, b.label, b.proto.icon) for b in at.sidebar.button][:3]
+    assert icones == [("botao_lateral", "", ":material/keyboard_double_arrow_right:"),
+                      ("icone_pagina_0", "", ":material/home:"),
+                      ("icone_pagina_1", "", ":material/local_fire_department:")]
+    # pedido de 29/11/2026: dashboard ⇄ legado no rodapé, depois do download e antes do ⋯
+    assert at.sidebar.button(key="botao_modo").proto.icon == ":material/browser_updated:"
+    assert any(b.key == "botao_bases" for b in at.sidebar.button)
+    assert not any("Processar" in b.label or b.label == "🚀" for b in at.sidebar.button)
     assert not at.sidebar.radio and not at.sidebar.selectbox and not at.sidebar.slider
     at.sidebar.button(key="botao_lateral").click().run()             # abre o painel
-    assert any(b.label == "« Recolher o painel" for b in at.sidebar.button)
+    assert at.sidebar.button(key="botao_lateral").proto.icon == ":material/keyboard_double_arrow_left:"
+    assert at.sidebar.button(key="botao_modo").label == "Visualização legado"
     assert not at.sidebar.selectbox                                   # estado e município ficam no título
     at.sidebar.button(key="botao_lateral").click().run()             # recolhe de novo
     # título = caixas de seleção: escolher o município já processa o diagnóstico (sem baixar o pacote)
@@ -328,8 +355,9 @@ def test_modo_dashboard_do_municipio():
     assert not at.exception, at.exception
     assert at.session_state["analise"][2] == "SÃO FÉLIX DO XINGU"
     caixa = {d.proto.label for d in at.get("download_button")}            # caixa de downloads (no lugar da vermelha)
-    assert {"📄 Diagnóstico resumido (PDF)", "📑 Diagnóstico completo (PDF)", "📦 Pacote completo (.zip)", "⬇️"} <= caixa
-    assert any(b.label == "⬇️" for b in at.sidebar.get("download_button"))
+    assert {"Diagnóstico resumido (PDF)", "Diagnóstico completo (PDF)", "Pacote completo (.zip)"} <= caixa
+    # pacote no rodapé do painel esquerdo (acima do ⋯), com o ícone de download
+    assert any(d.proto.icon == ":material/download:" for d in at.sidebar.get("download_button"))
     assert {m.label: m.value for m in at.metric}["Focos em 2024"] == "7.356"
     assert "Comparativo na Região Araguaia (2024)" in textos(at)
     assert at.button(key="botao_densidade")
@@ -341,6 +369,7 @@ def test_modo_dashboard_do_municipio():
     assert any("Estatísticas (modelo INPE)" in m.value for m in at.markdown)
     at.sidebar.button(key="botao_modo").click().run()                 # volta ao legado
     assert any(t.label == "Vulnerabilidade (protótipo)" for t in at.tabs)
+    assert at.sidebar.button(key="botao_modo").proto.icon == ":material/dashboard:"
     assert at.sidebar.selectbox(key="diag_municipio").value == "SÃO FÉLIX DO XINGU"   # a escolha continua
     at.sidebar.button(key="botao_modo").click().run()                 # dashboard de novo, recolhido
     at.sidebar.button(key="icone_pagina_0").click().run()             # os ícones navegam
@@ -358,14 +387,20 @@ def test_modo_dashboard_do_panorama():
     at = rodar(pagina=None)
     at.sidebar.button(key="botao_modo").click().run()
     assert not at.exception, at.exception
-    # painel recolhido: sem o 🚀 (só no diagnóstico)
-    assert [b.label for b in at.sidebar.button] == ["☰", "🏠", "🔥", "🗂️", "📄"]
+    assert [b.key for b in at.sidebar.button][:3] == ["botao_lateral", "icone_pagina_0", "icone_pagina_1"]
     assert at.selectbox(key="pan_estado_tv").value == "Pará"
     assert at.selectbox(key="pan_regiao_tv").value == "Todas as regiões"
     assert not at.tabs or not any(t.label == "Cenário atual" for t in at.tabs)       # sem as abas do legado
     t = textos(at)
     assert "Municípios com focos na última semana" in t and "Relatório do cenário (PDF)" in t
     assert any("Estatísticas (modelo INPE)" in m.value for m in at.markdown)
+    # pedido de 28/11/2026: downloads num botão do painel esquerdo; sem o semanal do último trimestre (o
+    # comparativo semanal das estatísticas mostra as semanas com data); acima da máxima à esquerda, compacto
+    assert at.sidebar.get("popover") and "Relatório do cenário (PDF)" in " ".join(
+        m.value for m in at.sidebar.markdown)
+    assert not any("último trimestre" in str(g.proto.spec) for g in at.get("vega_lite_chart"))
+    assert any("janela_semanas" in str(g.proto.spec) for g in at.get("vega_lite_chart"))
+    assert any("Municípios acima da máxima histórica" in m.value for m in at.markdown)
     at.selectbox(key="pan_regiao_tv").set_value(at.selectbox(key="pan_regiao_tv").options[1]).run()
     assert not at.exception, at.exception
     assert at.session_state["pan_regiao"] != "Todas as regiões"                    # o título filtra a região
@@ -376,3 +411,103 @@ def test_modo_dashboard_do_panorama():
 def test_logo_do_rodape_volta_ao_inicio():
     at = rodar()
     assert any('class="logo-inicio"' in m.value for m in at.markdown)
+
+
+def test_painel_recolhido_no_legado_e_nas_bases():
+    """Pedido de 28/11/2026: a seta » / « vale também no legado e em Bases de dados; recolhido, só ícones."""
+    at = rodar()
+    at.sidebar.radio(key="diag_tipo").set_value(config.TIPO_TI).run()
+    at.sidebar.button(key="botao_lateral").click().run()               # recolhe
+    assert not at.exception, at.exception
+    assert not at.sidebar.radio and not at.sidebar.selectbox and not at.sidebar.slider
+    assert at.sidebar.button(key="botao_lateral").proto.icon == ":material/keyboard_double_arrow_right:"
+    assert at.sidebar.button(key="botao_modo").proto.icon == ":material/dashboard:"
+    at.sidebar.button(key="botao_lateral").click().run()               # abre de novo: o nível continua TI
+    assert at.sidebar.radio(key="diag_tipo").value == config.TIPO_TI
+    at.sidebar.button(key="botao_bases").click().run()                 # Bases de dados, pelo ⋯
+    assert at.session_state["navegacao"] == BASES
+    at.sidebar.button(key="botao_lateral").click().run()
+    assert not at.exception, at.exception
+    assert not any(b.key == "menu_pagina_0" for b in at.sidebar.button)
+    assert at.dataframe                                                 # a página continua na tela
+
+
+def _decoradores_de_fragmento() -> dict[str, list[str]]:
+    import ast
+    arvore = ast.parse((RAIZ / "app.py").read_text(encoding="utf-8"))
+    return {no.name: [ast.unparse(d) for d in no.decorator_list if "fragment" in ast.unparse(d)]
+            for no in arvore.body if isinstance(no, ast.FunctionDef)}
+
+
+def test_painel_da_base_se_atualiza_sozinho():
+    """B3: o painel "Base de focos (INPE)" é o fragmento que se reexecuta (abre/recolhe sozinho e recarrega a
+    página quando a base muda); o botão "Bases de dados" não precisa reexecutar a cada 2 s."""
+    fragmentos = _decoradores_de_fragmento()
+    assert any("run_every" in d for d in fragmentos["painel_atualizacao"]), fragmentos["painel_atualizacao"]
+    assert not fragmentos["botao_bases_de_dados"], fragmentos["botao_bases_de_dados"]
+
+
+def _esperar_busca_ao_vivo(at):
+    for futuro, _ in at.session_state["buscas_ao_vivo"].values():
+        try:
+            futuro.result(timeout=TEMPO)
+        except Exception:
+            pass
+    return at.run()
+
+
+def test_buscar_de_novo_nunca_derruba_a_pagina(monkeypatch):
+    """B6: "Buscar de novo agora" só descarta os dados ao vivo; a busca roda em segundo plano, e uma resposta
+    fora do formato (KeyError, por exemplo) vira aviso, não traceback."""
+    from core import rede, vulnerabilidade
+    from test_vulnerabilidade import repetidor
+    monkeypatch.setattr(rede, "obter_json", repetidor([]))
+    monkeypatch.setattr(config, "DADOS_AO_VIVO", True)
+    original = vulnerabilidade.buscar_dados_ao_vivo
+    chamadas = []
+
+    def busca(*args, **kwargs):
+        chamadas.append(1)
+        if len(chamadas) > 1:
+            raise KeyError("id_evento")
+        return original(*args, **kwargs)
+    monkeypatch.setattr(vulnerabilidade, "buscar_dados_ao_vivo", busca)
+    at = rodar()
+    at.sidebar.selectbox[1].set_value("SÃO FÉLIX DO XINGU").run()
+    at.sidebar.checkbox[0].uncheck().run()
+    processar(at)
+    _esperar_busca_ao_vivo(at)
+    assert "Eventos de fogo perto do município (Painel do Fogo)" in textos(at)
+    at.button(key="vul_buscar").click().run()
+    assert not at.exception, at.exception
+    _esperar_busca_ao_vivo(at)
+    assert not at.exception, at.exception
+    assert len(chamadas) == 2
+    assert any("Não foi possível buscar os dados ao vivo" in w.value for w in at.warning)
+
+
+def test_base_de_localidades_sem_coluna_vira_aviso(bases_temporarias):
+    """B11: base de localidades com coluna faltando = mensagem clara na seção (regra 4), não traceback."""
+    import pandas as pd
+    from core.localidades import NOME_LOCALIDADES
+    caminho = config.pasta_localidades(bases_temporarias) / NOME_LOCALIDADES
+    pd.read_parquet(caminho).drop(columns=["categoria"]).to_parquet(caminho)
+    at = rodar()
+    at.sidebar.selectbox[1].set_value("SÃO FÉLIX DO XINGU").run()
+    processar(at)
+    assert not at.exception, at.exception
+    assert "Base de localidades sem as colunas ['categoria']" in textos(at)
+
+
+def test_abre_no_dashboard_com_o_botao_no_rodape():
+    """Pedido de 29/11/2026: o programa abre no dashboard; dashboard ⇄ legado fica no rodapé do painel."""
+    at = AppTest.from_file(APP, default_timeout=TEMPO).run()
+    assert not at.exception, at.exception
+    assert at.selectbox(key="pan_estado_tv").value == "Pará"                     # Panorama em dashboard
+    botoes = [b.key for b in at.sidebar.button]
+    assert botoes.index("botao_modo") > botoes.index("icone_pagina_1")           # depois das páginas
+    # Panorama do estado: sem os comparativos de semestre; acumulado chamado de anual
+    rotulos = [t.label for t in at.tabs]
+    assert "Acumulado anual" in rotulos and "Acumulado mensal" not in rotulos
+    assert not any("semestre" in r for r in rotulos)
+    assert rotulos.index("Comparativo semanal") < rotulos.index("Comparativo mensal")

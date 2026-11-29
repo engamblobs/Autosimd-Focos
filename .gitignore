@@ -17,3 +17,6 @@ __pycache__/
 backup/
 .~lock.*#
 *~
+
+# Versão hospedada: chave dos convites e hash da senha do administrador (ferramentas/acesso_hospedado.py)
+hospedagem/acesso.env

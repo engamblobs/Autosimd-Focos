@@ -24,6 +24,8 @@ O estado é escolhido pelo nome do arquivo de limites (`NM_UF_Pará.geojson` →
 
 ### 1.1 Controle da atualização — `atualizacao_inpe.json`
 
+Arquivo corrompido (edição manual, disco cheio) = lido como vazio, com aviso e cópia em `atualizacao_inpe.json.corrompido`; as telas usam a própria base e a próxima busca refaz o controle (28/11/2026).
+
 | Campo | Conteúdo |
 |---|---|
 | `ultimo_dia` | Último dia (ISO) com arquivo do INPE incorporado |
@@ -34,7 +36,7 @@ O estado é escolhido pelo nome do arquivo de limites (`NM_UF_Pará.geojson` →
 
 ### 1.2 Vento — `vento.parquet` e `vento.json` (P40)
 
-`vento.json`: `{"ligado": bool, "estado": "Pará"}` (chave Vento; ausente = desligada). `vento.parquet` (gravado por `core/vento.py`, 30 dias):
+`vento.json`: `{"ligado": bool, "estado": "Pará", "estados": ["Pará", "Amazonas"]}` (chave Vento; ausente = desligada; `estados` = estados em análise nas sessões abertas, do mais antigo ao mais recente, no máximo 3; `estado` = o mais recente; o formato antigo, só com `estado`, continua aceito). `vento.parquet` (gravado por `core/vento.py`, 30 dias):
 
 | Coluna | Tipo | Conteúdo |
 |---|---|---|

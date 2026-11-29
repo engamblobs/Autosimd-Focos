@@ -10,13 +10,13 @@ import altair as alt
 import matplotlib
 
 matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
+from core.graficos_base import nova_figura  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 from matplotlib.ticker import FuncFormatter  # noqa: E402
 
 from core.estatisticas import MESES_CURTOS, UNIDADES, EstatisticasMunicipio  # noqa: E402
-from core.texto import fmt_inteiro, fmt_milhar_eixo  # noqa: E402
+from core.texto import MESES, fmt_inteiro, fmt_milhar_eixo  # noqa: E402
 
 AZUL_REFERENCIA = "#2F6FE4"
 ROXO_ANTERIOR = "#6A3DE8"
@@ -38,7 +38,7 @@ def grafico_comparativo(est: EstatisticasMunicipio, unidade: str):
     dados = est.comparativos[unidade]
     rotulo, _ = UNIDADES[unidade]
     x = np.arange(len(dados))
-    fig, ax = plt.subplots(figsize=(10, 3.6), dpi=150)
+    fig, ax = nova_figura(figsize=(10, 3.6), dpi=150)
     ax.bar(x, dados["referencia"].fillna(0), color=AZUL_REFERENCIA, width=0.6 if unidade == "mensal" else 0.8,
            label=str(est.ano_referencia), zorder=3)
     for nome, coluna, cor in (("Máximo", "maximo", VERMELHO_MAXIMO), ("Média", "media", LARANJA_MEDIA),
@@ -68,7 +68,7 @@ def grafico_acumulado(est: EstatisticasMunicipio):
     p = est.parametros
     mostrar_anos = p.mostrar_anos
     x = np.arange(12)
-    fig, ax = plt.subplots(figsize=(10, 4.2), dpi=150)
+    fig, ax = nova_figura(figsize=(10, 4.2), dpi=150)
     if mostrar_anos:
         for ano in est.anos_estatistica:
             ax.plot(x, est.acumulado.loc[ano], color=CINZA_ANOS, linewidth=0.7, alpha=0.7, zorder=1)
@@ -85,7 +85,7 @@ def grafico_acumulado(est: EstatisticasMunicipio):
     ax.yaxis.set_major_formatter(FuncFormatter(fmt_milhar_eixo))
     ax.set_ylabel("Focos acumulados no ano", fontsize=8)
     ax.grid(linestyle=":", alpha=0.5)
-    ax.set_title(f"Cumulativo mensal: {est.municipio.title()} ({est.ano_inicio}–{est.ano_fim})",
+    ax.set_title(f"Acumulado anual: {est.municipio.title()} ({est.ano_inicio}–{est.ano_fim})",
                  fontsize=10, fontweight="bold")
     ax.legend(fontsize=7.5, frameon=False, ncol=3, loc="upper left")
     fig.tight_layout()
@@ -116,7 +116,7 @@ def grafico_sazonalidade(est: EstatisticasMunicipio):
     superior = base.quantile(p.percentil_superior / 100)
     referencia = meses.loc[est.ano_referencia] if est.ano_referencia in meses.index else None
     x = np.arange(12)
-    fig, ax = plt.subplots(figsize=(10, 3.4), dpi=150)
+    fig, ax = nova_figura(figsize=(10, 3.4), dpi=150)
     anos = f"{est.anos_estatistica[0]}–{est.anos_estatistica[-1]}" if est.anos_estatistica else ""
     ax.bar(x, media.fillna(0), color="#E53935", alpha=0.8, edgecolor="#B71C1C", width=0.6,
            label=f"Média mensal ({anos})", zorder=2)
@@ -232,7 +232,7 @@ def interativo_acumulado(est: EstatisticasMunicipio) -> alt.LayerChart:
                  alt.Tooltip("valor:Q", title="Acumulado", format=".0f")],
     ).add_params(legenda))
     return alt.layer(*camadas).properties(
-        title=f"Cumulativo mensal: {est.municipio.title()} ({est.ano_inicio}–{est.ano_fim})", height=380,
+        title=f"Acumulado anual: {est.municipio.title()} ({est.ano_inicio}–{est.ano_fim})", height=380,
     ).interactive(bind_y=False)
 
 
@@ -243,7 +243,7 @@ def grafico_nowcast(nowcast):
     """Versão estática do gráfico do cenário atual (PDF e PNG)."""
     dados = nowcast.serie
     x = np.arange(len(dados))
-    fig, ax = plt.subplots(figsize=(10, 3.4), dpi=150)
+    fig, ax = nova_figura(figsize=(10, 3.4), dpi=150)
     ax.bar(x, dados["focos"], color=AZUL_REFERENCIA, width=0.7, label=str(nowcast.ultimo_dia.year), zorder=3)
     for coluna, cor, estilo in (("maximo", VERMELHO_MAXIMO, "-"), ("media", LARANJA_MEDIA, "-"),
                                 ("media_janela", VERDE_MINIMO, "--")):
@@ -264,8 +264,7 @@ def grafico_nowcast(nowcast):
     return fig
 
 
-MESES_FAIXA = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro",
-               "Novembro", "Dezembro"]
+MESES_FAIXA = MESES                 # apelido (a lista fica em core.texto)
 CORES_FAIXA = ("#ECEFF1", "#FFFFFF")
 LARGURA_MIN_ROTULO = 0.6                 # em semanas
 
@@ -295,7 +294,7 @@ def grafico_nowcast_semanal(nowcast):
     if dados.empty:
         return None
     x = np.arange(len(dados))
-    fig, ax = plt.subplots(figsize=(10, 3.4), dpi=150)
+    fig, ax = nova_figura(figsize=(10, 3.4), dpi=150)
     topo = np.nanmax([dados["focos"].max(), dados["maximo"].max(), 1]) * 1.18
     for n, (a, b, mes) in enumerate(faixas_dos_meses(dados)):
         ax.axvspan(a, b, color=CORES_FAIXA[n % 2], zorder=0)
@@ -367,6 +366,107 @@ def interativo_nowcast_semanal(nowcast) -> alt.LayerChart:
     ).add_params(legenda)
     return (fundo + nomes + barras + linhas).resolve_scale(color="independent").properties(   # faixas ≠ linhas
         title=f"Focos por semana no último trimestre — {nowcast.municipio.title()} (barras = {rotulo_ano})", height=380)
+
+
+JANELAS_SEMANAS = {"13 semanas": 13, "6 meses": 26, "1 ano": 53, "2 anos": 106, "Período todo": None}
+
+
+def _posicao_das_datas(semanas: pd.DataFrame):
+    """Posição contínua de uma data na escala das semanas (a semana i ocupa de i − 0,5 a i + 0,5)."""
+    inicios = pd.to_datetime(semanas["inicio"]).to_numpy()
+    duracao = ((pd.to_datetime(semanas["fim"]) - pd.to_datetime(semanas["inicio"])).dt.days + 1).to_numpy()
+
+    def posicao(d) -> float:
+        d = np.datetime64(pd.Timestamp(d))
+        i = int(np.searchsorted(inicios, d, side="right") - 1)
+        i = min(max(i, 0), len(inicios) - 1)
+        return i - 0.5 + (d - inicios[i]).astype("timedelta64[D]").astype(int) / duracao[i]
+    return posicao
+
+
+def faixas_dos_meses_em_sequencia(semanas: pd.DataFrame) -> pd.DataFrame:
+    """Faixas alternadas dos meses (a, b, mes, par) na escala das semanas, com o ano no nome."""
+    from datetime import date
+
+    posicao = _posicao_das_datas(semanas)
+    inicio0, fim = semanas["inicio"].iloc[0], semanas["fim"].iloc[-1]
+    faixas, d, n = [], date(inicio0.year, inicio0.month, 1), 0
+    while d <= fim:
+        proximo = date(d.year + d.month // 12, d.month % 12 + 1, 1)
+        a = posicao(max(d, inicio0))
+        b = len(semanas) - 0.5 if proximo > fim else posicao(proximo)
+        faixas.append({"a": a, "b": b, "mes": f"{MESES_FAIXA[d.month - 1]} {d.year}", "par": n % 2})
+        d, n = proximo, n + 1
+    return pd.DataFrame(faixas)
+
+
+def interativo_semanal_em_sequencia(est: EstatisticasMunicipio, semanas: pd.DataFrame,
+                                    janela: int | None = 13, largura: int = 1000) -> alt.VConcatChart:
+    """Comparativo semanal em sequência (pedido de 28/11/2026): as semanas com data (dd/mm–dd/mm) e as faixas dos
+    meses, como no antigo "focos por semana no último trimestre". Embaixo, a linha do tempo do período inteiro:
+    arraste a seleção para os meses e anos anteriores ou estique-a para ver outro intervalo; o eixo dos focos se
+    ajusta às semanas mostradas. ``janela`` = semanas mostradas ao abrir (None = todas), terminando na última
+    semana do ano de referência que a base cobre. ``largura`` em pixels da área do gráfico (gráficos em duas partes
+    não se ajustam sozinhos à largura da tela)."""
+    dados = semanas.reset_index(drop=True)
+    n = len(dados)
+    rotulos = [f"{i:%d/%m}–{f:%d/%m}" for i, f in zip(dados["inicio"], dados["fim"])]
+    dados = dados.assign(x=dados.index, x0=dados.index - 0.35, x1=dados.index + 0.35, rotulo=rotulos,
+                         periodo=[f"{i:%d/%m/%Y}–{f:%d/%m/%Y}" for i, f in zip(dados["inicio"], dados["fim"])])
+    dados = dados.drop(columns=["inicio", "fim"])
+    no_ano = dados.index[dados["ano"] <= est.ano_referencia]
+    ultimo = int(no_ano[-1]) if len(no_ano) else n - 1
+    primeiro = 0 if janela is None else max(0, ultimo - janela + 1)
+    selecao = alt.selection_interval(encodings=["x"], name="janela_semanas",
+                                     value={"x": [primeiro - 0.5, ultimo + 0.5]})
+    escala_x = alt.Scale(domain=selecao, nice=False)
+
+    faixas = faixas_dos_meses_em_sequencia(semanas)
+    eixo = alt.Axis(labelExpr=f"datum.value % 1 == 0 && datum.value >= 0 && datum.value < {n} ? "
+                              f"{rotulos}[datum.value] : ''", tickMinStep=1, labelAngle=-45, labelOverlap=True,
+                    title="Semana (blocos de 7 dias a partir de 1º de janeiro)")
+    fundo = alt.Chart(faixas).mark_rect(opacity=0.55, clip=True).encode(
+        x=alt.X("a:Q", scale=escala_x, axis=eixo), x2="b:Q",
+        color=alt.Color("par:N", scale=alt.Scale(domain=[0, 1], range=list(CORES_FAIXA)), legend=None),
+        tooltip=[alt.Tooltip("mes:N", title="Mês")])
+    nomes = alt.Chart(faixas.assign(meio=(faixas["a"] + faixas["b"]) / 2)).mark_text(
+        fontWeight="bold", color="#455A64", baseline="top", clip=True).encode(
+        x=alt.X("meio:Q", scale=escala_x), y=alt.value(4), text="mes:N")
+    barras = alt.Chart(dados).transform_filter(selecao).mark_bar(color=AZUL_REFERENCIA, opacity=0.9,
+                                                                   clip=True).encode(
+        x=alt.X("x0:Q", scale=escala_x), x2="x1:Q",
+        y=alt.Y("focos:Q", title="Nº de focos na semana", axis=alt.Axis(format="d")), y2=alt.datum(0),
+        tooltip=[alt.Tooltip("periodo:N", title="Semana"), alt.Tooltip("focos:Q", title="Focos", format=".0f")])
+    longo = dados.melt(id_vars=["x", "periodo"], value_vars=["maximo", "media", "minimo"], var_name="serie",
+                       value_name="valor")
+    longo["serie"] = longo["serie"].map({"maximo": "Máximo", "media": "Média", "minimo": "Mínimo"})
+    longo = longo[longo["serie"].isin(est.parametros.series_comparativo)]
+    legenda = alt.selection_point(fields=["serie"], bind="legend")
+    linhas = alt.Chart(longo).transform_filter(selecao).mark_line(point=True, clip=True).encode(
+        x=alt.X("x:Q", scale=escala_x), y="valor:Q",
+        color=alt.Color("serie:N", title="Mesma semana nos demais anos do período",
+                        scale=alt.Scale(domain=["Máximo", "Média", "Mínimo"],
+                                        range=[VERMELHO_MAXIMO, LARANJA_MEDIA, VERDE_MINIMO]),
+                        legend=alt.Legend(orient="bottom", direction="horizontal", titleLimit=400)),
+        opacity=alt.condition(legenda, alt.value(1), alt.value(0.12)),
+        tooltip=[alt.Tooltip("periodo:N", title="Semana"), alt.Tooltip("serie:N", title="Série"),
+                 alt.Tooltip("valor:Q", title="Focos", format=".1f")],
+    ).add_params(legenda)
+    detalhe = (fundo + nomes + barras + linhas).resolve_scale(color="independent").properties(
+        title=f"Comparativo semanal: {est.municipio.title()} — barras = focos da semana", height=330,
+        width=largura)
+
+    viradas = dados.index[dados["semana"] == 1].tolist()
+    anos_rotulo = {int(i): int(a) for i, a in zip(viradas, dados.loc[viradas, "ano"])}
+    eixo_anos = alt.Axis(values=viradas, labelExpr=f"{anos_rotulo}[datum.value]", title=None, grid=True,
+                         labelAngle=0, labelOverlap=True)
+    visao_geral = alt.Chart(dados).mark_area(color=AZUL_REFERENCIA, opacity=0.6, interpolate="step").encode(
+        x=alt.X("x:Q", scale=alt.Scale(domain=[-0.5, n - 0.5], nice=False), axis=eixo_anos),
+        y=alt.Y("focos:Q", title=None, axis=alt.Axis(labels=False, ticks=False, grid=False)),
+    ).add_params(selecao).properties(
+        height=55, width=largura, title=alt.TitleParams("Arraste ou estique a seleção para ver outras semanas", fontSize=11,
+                                         fontWeight="normal", color="#6A786E"))
+    return alt.vconcat(detalhe, visao_geral, spacing=6)
 
 
 def interativo_nowcast(nowcast) -> alt.LayerChart:

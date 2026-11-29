@@ -15,12 +15,12 @@ import numpy as np
 import pandas as pd
 
 from core.config import VALORES_VAZIOS
-from core.focos import da_uf, valido
+from core.focos import da_uf, uf_predominante, valido
 from core.grade import Grade, grade_do_territorio, recorrencia, valor_na_celula
 from core.nowcast import Nowcast, nowcast_territorio
 from core.panorama import TODAS, regioes_dos_focos
 from core.regioes import regiao_do_municipio, tipo_regiao
-from core.texto import fmt_inteiro
+from core.texto import MESES_MINUSCULOS, fmt_inteiro
 
 DIAS_SEMANA = 7
 
@@ -60,7 +60,7 @@ def focos_do_recorte(df: pd.DataFrame, estado: str, regiao: str | None) -> tuple
     """(focos do estado ou da região com a coluna ``regiao``, sigla da UF, região ou None = estado inteiro)."""
     focos = da_uf(df, estado)
     focos = focos[valido(focos["NM_MUN"])]
-    sigla = focos["SIGLA_UF"].mode().iloc[0] if len(focos) else None
+    sigla = uf_predominante(focos)
     focos = focos.assign(regiao=regioes_dos_focos(focos, sigla))
     if regiao and regiao != TODAS:
         return focos[focos["regiao"] == regiao], sigla, regiao
@@ -181,8 +181,7 @@ def recorrencia_do_mes(cen: CenarioAtual, limites) -> RecorrenciaDoMes:
 
 # ------------------------------------------------------- Texto do cenário atual
 
-MESES_EXTENSO = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro",
-                 "outubro", "novembro", "dezembro"]
+MESES_EXTENSO = MESES_MINUSCULOS    # apelido (a lista fica em core.texto)
 
 
 # preposição com o nome do estado ("no Pará", "na Bahia", "em Goiás")

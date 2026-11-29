@@ -4,7 +4,7 @@
 import matplotlib
 
 matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
+from core.graficos_base import nova_figura  # noqa: E402
 import numpy as np  # noqa: E402
 from matplotlib.ticker import FuncFormatter  # noqa: E402
 
@@ -20,7 +20,7 @@ def grafico_top_estado(top: list[tuple[str, int]], municipio: str):
     nomes = [m for m, _ in top]
     valores = [n for _, n in top]
     cores = [VERMELHO if m.lower() == municipio.lower() else AZUL_CLARO for m in nomes]
-    fig, ax = plt.subplots(figsize=(5, 2.8), dpi=150)
+    fig, ax = nova_figura(figsize=(5, 2.8), dpi=150)
     ax.barh(nomes[::-1], valores[::-1], color=cores[::-1])
     ax.set_title(f"Top {len(top)} Focos Historicamente (Estado)", fontsize=10, fontweight="bold")
     ax.tick_params(axis="both", labelsize=8)
@@ -34,7 +34,7 @@ def grafico_evolucao_tendencia(serie: dict[int, int]):
     anos = [str(a) for a in serie]
     x = np.arange(len(anos))
     y = np.array(list(serie.values()))
-    fig, ax = plt.subplots(figsize=(5, 2.8), dpi=150)
+    fig, ax = nova_figura(figsize=(5, 2.8), dpi=150)
     ax.plot(x, y, marker="o", markersize=4, color=VERMELHO, linewidth=2, label="Focos")
     if len(x) > 1:
         ax.plot(x, np.poly1d(np.polyfit(x, y, 1))(x), color=CINZA_TENDENCIA, linestyle="--", linewidth=1.2,
@@ -58,7 +58,7 @@ AZUL_24H = "#1565C0"
 def grafico_municipios_cenario(municipios, n: int = 15):
     """Barras horizontais dos municípios com mais focos na semana, com as últimas 24 h por cima."""
     top = municipios.sort_values(["Última semana", "Últimas 24 h"], ascending=False).head(n)
-    fig, ax = plt.subplots(figsize=(10, 0.28 * max(len(top), 4) + 1.2), dpi=150)
+    fig, ax = nova_figura(figsize=(10, 0.28 * max(len(top), 4) + 1.2), dpi=150)
     nomes = top["Município"].tolist()[::-1]
     ax.barh(nomes, top["Última semana"].tolist()[::-1], color=AZUL_SEMANA, label="Última semana")
     ax.barh(nomes, top["Últimas 24 h"].tolist()[::-1], color=AZUL_24H, height=0.45, label="Últimas 24 h")
@@ -78,7 +78,7 @@ def grafico_regioes_cenario(focos_semana, dia, tipo_regiao: str):
     semana = focos_semana.groupby("regiao").size()
     ultimas = focos_semana[focos_semana["data"] == dia.isoformat()].groupby("regiao").size()
     ordem = semana.sort_values().index
-    fig, ax = plt.subplots(figsize=(10, 0.3 * max(len(ordem), 4) + 1.2), dpi=150)
+    fig, ax = nova_figura(figsize=(10, 0.3 * max(len(ordem), 4) + 1.2), dpi=150)
     ax.barh(ordem, semana[ordem], color=AZUL_SEMANA, label="Última semana")
     ax.barh(ordem, ultimas.reindex(ordem, fill_value=0), color=AZUL_24H, height=0.45, label="Últimas 24 h")
     for y, valor in enumerate(semana[ordem]):
@@ -103,7 +103,7 @@ def grafico_dias_areas_cenario(focos_semana, inicio, dias: int = 7):
               ("Em Terra Indígena", ti, "#EF6C00"))
     x = np.arange(dias)
     base = np.zeros(dias)
-    fig, ax = plt.subplots(figsize=(10, 3.0), dpi=150)
+    fig, ax = nova_figura(figsize=(10, 3.0), dpi=150)
     for rotulo, mascara, cor in grupos:
         valores = focos_semana[mascara].groupby("data").size().reindex(datas, fill_value=0).to_numpy()
         ax.bar(x, valores, bottom=base, color=cor, width=0.6, label=rotulo, zorder=3)

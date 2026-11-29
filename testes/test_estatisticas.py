@@ -183,3 +183,39 @@ def test_area_sem_focos_no_periodo(df, cobertura):
     focos = focos_da_area(df, "TI", "NAO EXISTE (0)")
     e = estatisticas_territorio(focos, "NAO EXISTE (0)", 2023, 2024, cobertura)
     assert e.mensal["Total"].tolist() == [0, 0]
+
+
+# ------------------------------------- comparativo semanal em sequência (pedido de 28/11/2026)
+
+def test_semanas_em_sequencia(est):
+    from core.estatisticas import semanas_em_sequencia, tabela_semanas_exibicao
+    s = semanas_em_sequencia(est)
+    assert list(s.columns) == ["ano", "semana", "inicio", "fim", "focos", "minimo", "media", "maximo"]
+    assert s["inicio"].is_monotonic_increasing and (s["fim"] >= s["inicio"]).all()
+    assert s["fim"].iloc[-1] == est.fim_dados and s["inicio"].iloc[0] >= est.inicio_dados.replace(day=1, month=1)
+    # os focos de cada semana somam os do período; a mesma semana do ano de referência bate com o comparativo
+    assert s["focos"].sum() == len(est.focos)
+    ref = s[s["ano"] == est.ano_referencia].set_index("semana")
+    comp = est.comparativos["semanal"].set_index("periodo")
+    for semana, linha in ref.iterrows():
+        assert linha["focos"] == comp.loc[semana, "referencia"]
+        for coluna in ("minimo", "media", "maximo"):
+            assert np.isclose(linha[coluna], comp.loc[semana, coluna], equal_nan=True)
+    # num ano que não é o de referência, a base são os demais anos (sem ele mesmo)
+    outro = s[s["ano"] != est.ano_referencia].iloc[0]
+    assert outro["maximo"] == ref.loc[outro["semana"], "focos"] or np.isnan(outro["maximo"])
+    tabela = tabela_semanas_exibicao(s)
+    assert list(tabela.columns) == ["Semana", "Focos", "Mínimo", "Média", "Máximo"] and len(tabela) == len(s)
+    assert tabela["Semana"].iloc[0].endswith(f"{est.fim_dados:%d/%m/%Y}")          # mais recente primeiro
+
+
+def test_grafico_semanal_em_sequencia(est):
+    from core.estatisticas import semanas_em_sequencia
+    from core.graficos_estatisticas import JANELAS_SEMANAS, interativo_semanal_em_sequencia
+    s = semanas_em_sequencia(est)
+    for janela in JANELAS_SEMANAS.values():
+        spec = interativo_semanal_em_sequencia(est, s, janela).to_dict()
+        assert len(spec["vconcat"]) == 2
+        valor = next(p for p in spec["params"] if p["name"] == "janela_semanas")["value"]["x"]
+        assert valor[1] == len(s) - 0.5                       # termina na última semana com dados
+        assert valor[0] == (-0.5 if janela is None else max(-0.5, len(s) - janela - 0.5))

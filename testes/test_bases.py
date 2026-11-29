@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """Leitura da base de focos e das geometrias (municípios, UCs, TIs) com a amostra real."""
 
+from pathlib import Path
+
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
@@ -105,3 +107,77 @@ def test_contar_focos_na_area(df, sao_felix):
 def test_poligonos_de(sao_felix):
     assert all(p.geom_type == "Polygon" for p in poligonos_de(sao_felix))
     assert poligonos_de(None) == []
+
+
+def _ferramenta_area_protegida(tmp_path, monkeypatch):
+    import importlib.util
+    import shutil
+    spec = importlib.util.spec_from_file_location(
+        "atualizar_area_protegida_focos", config.RAIZ / "ferramentas" / "atualizar_area_protegida_focos.py")
+    modulo = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(modulo)
+    monkeypatch.setattr(modulo, "PROJETO", tmp_path)               # cópia de segurança fora do projeto
+    parquet = tmp_path / "bases" / config.NOME_FOCOS_PARQUET
+    parquet.parent.mkdir()
+    shutil.copy(config.AMOSTRAS_BASES / config.NOME_FOCOS_PARQUET, parquet)
+    monkeypatch.setattr("sys.argv", ["atualizar_area_protegida_focos.py", "TI",
+                                     str(config.AMOSTRAS_BASES / "tiGEOJSON" / "TI-BR.geojson"),
+                                     "--campo-nome", "terrai_nom", "--campo-codigo", "terrai_cod",
+                                     "--parquet", str(parquet)])
+    return modulo, parquet
+
+
+def test_ferramenta_uc_ti_respeita_a_trava_da_atualizacao(tmp_path, monkeypatch):
+    """B7: com a atualização do INPE em andamento (trava), a ferramenta não regrava a base."""
+    from core.atualizacao import ARQUIVO_TRAVA
+    modulo, parquet = _ferramenta_area_protegida(tmp_path, monkeypatch)
+    (parquet.parent / ARQUIVO_TRAVA).touch()
+    antes = parquet.read_bytes()
+    with pytest.raises(SystemExit):
+        modulo.main()
+    assert parquet.read_bytes() == antes
+
+
+def test_ferramenta_uc_ti_grava_de_uma_vez(tmp_path, monkeypatch):
+    """B7: grava num temporário e troca (quem lê a base nunca vê um arquivo pela metade); solta a trava."""
+    from core.atualizacao import ARQUIVO_TRAVA
+    modulo, parquet = _ferramenta_area_protegida(tmp_path, monkeypatch)
+    gravados = []
+    original = modulo.pq.write_table
+
+    def gravar(tabela, destino, **k):
+        gravados.append(Path(destino))
+        return original(tabela, destino, **k)
+    monkeypatch.setattr(modulo.pq, "write_table", gravar)
+    antes = pq.read_table(parquet)
+    modulo.main()
+    assert gravados and all(g != parquet for g in gravados)
+    depois = pq.read_table(parquet)
+    assert depois.num_rows == antes.num_rows
+    # regra 6 do CLAUDE.md: o mesmo rótulo e o mesmo cruzamento do core (a amostra de TI tem só algumas TIs)
+    import numpy as np
+    from core.territorios import carregar_areas_protegidas, indice_por_poligono
+    tis = [a for a in carregar_areas_protegidas(config.caminho_uc(), config.caminho_ti()) if a["tipo"] == "TI"]
+    lon, lat = antes.column("lon").to_numpy(), antes.column("lat").to_numpy()
+    esperado = np.array([a["nome"].upper() for a in tis] + ["NONE"], dtype=object)[
+        indice_por_poligono(lon, lat, [a["geom"] for a in tis], menor_vence=True)]
+    assert depois.column("TI").to_pylist() == list(esperado)
+    assert sorted(p.name for p in parquet.parent.iterdir()) == [config.NOME_FOCOS_PARQUET]
+    assert not (parquet.parent / ARQUIVO_TRAVA).exists()
+
+
+def test_ferramenta_uc_ti_usa_o_rotulo_e_o_cruzamento_do_core(tmp_path, monkeypatch):
+    """R9/regra 6: a ferramenta não tem cópia própria da leitura dos polígonos, do rótulo nem do cruzamento:
+    usa ``carregar_areas_protegidas`` (rótulo de ``rotulo_area_protegida``) e ``indice_por_poligono`` do core."""
+    from core import territorios
+    modulo, parquet = _ferramenta_area_protegida(tmp_path, monkeypatch)
+    chamadas = []
+    original = territorios.indice_por_poligono
+
+    def espiao(*a, **k):
+        chamadas.append(k.get("menor_vence"))
+        return original(*a, **k)
+    monkeypatch.setattr(modulo, "indice_por_poligono", espiao)
+    modulo.main()
+    assert chamadas == [True]
+    assert not hasattr(modulo, "carregar_poligonos") and not hasattr(modulo, "cruzar")

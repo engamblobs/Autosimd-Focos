@@ -79,11 +79,11 @@ Pasta portátil, sem instalação e offline. Montar a partir do Linux:
 3. Caminhos sempre relativos à pasta do programa (`core.config`); nunca caminhos absolutos — o mesmo código roda no Linux e no pacote Windows.
 4. Base ausente ou com coluna faltando = mensagem clara; nunca resultado pela metade em silêncio.
 5. Valores vazios da base (`""`, `NONE`, `NULL`, `NAN`, `N/A`) nunca entram em listas nem rankings.
-6. O rótulo de UC/TI (`NOME (CÓDIGO)`) é o mesmo em `core.territorios.rotulo_area_protegida` e em `ferramentas/atualizar_area_protegida_focos.py`; mudou um, mude o outro.
+6. O rótulo de UC/TI (`NOME (CÓDIGO)`) vem só de `core.territorios.rotulo_area_protegida`; `ferramentas/atualizar_area_protegida_focos.py` importa do core a leitura dos polígonos, o rótulo e o cruzamento (nunca reintroduzir cópia na ferramenta).
 7. Mudança de coluna, campo ou arquivo de saída exige atualizar `docs/05`, `docs/06` e `docs/10` no mesmo incremento.
 8. Toda função de leitura, cálculo ou geração de arquivo vem com teste usando `amostras/bases`.
 9. Internet só para a busca de focos novos no INPE, para a imagem de satélite dos mapas e para os dados ao vivo que o usuário liga ou pede (vento — chave Vento; eventos do Painel do Fogo, vento e PM2,5 — buscados sozinhos, em segundo plano, quando a seção Vulnerabilidade abre (e no botão "Buscar de novo"); satélite também no mapa do boletim em PDF da vulnerabilidade; mosaico SWIR — chave no mapa); sem ela (ou com resposta em formato inesperado) o programa avisa, mantém a base intacta e continua funcionando. Os testes nunca acessam a internet (`AUTOSIMD_FOCOS_ATUALIZAR=0`, `AUTOSIMD_FOCOS_SATELITE=0` e `AUTOSIMD_FOCOS_AO_VIVO=0` no `conftest.py`; respostas reais gravadas em `amostras/ao_vivo/`). No pydeck, texto literal numa propriedade vai entre aspas (`radius_units="'pixels'"`): sem elas vira expressão `@@=` e o mapa inteiro fica cinza.
-10. Feche as figuras do matplotlib depois de usadas (`produto.fechar_figuras`).
+10. Figuras do matplotlib só por `core.graficos_base.nova_figura` (`matplotlib.figure.Figure`, fora do pyplot: nada fica aberto no processo; `testes/test_figuras.py` confere). Nunca `plt.subplots`/`plt.figure` no `core/`. `produto.fechar_figuras` continua valendo depois do uso, sempre em `finally`.
 11. Município, UC e TI de cada foco = cruzamento do ponto com os polígonos, para tudo (P3, P13). O cruzamento é gravado nas colunas da base quando o foco entra (só AQUA_M-T); `test_atribuicao_reproduz_a_base` e `ferramentas/verificar_base.py` garantem que as colunas e o cruzamento são iguais. Não reintroduzir filtros pelo nome do município do INPE.
 
 ## Formato da resposta de desenvolvimento

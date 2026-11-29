@@ -10,19 +10,21 @@ ficam só na memória do programa.
 import io
 import math
 import time
-import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 
 import numpy as np
 from PIL import Image
 
-from core.config import APP_NOME, APP_VERSAO, CREDITO_SATELITE, URL_SATELITE  # noqa: F401 (crédito usado nos mapas)
+from core.config import CREDITO_SATELITE, URL_SATELITE  # noqa: F401 (crédito usado nos mapas)
+from core.rede import ler_url
 RAIO_TERRA = 6378137.0
 TAMANHO_TILE = 256
 MAX_TILES = 30            # até ~5 × 6 tiles (≈1300–1500 px, a largura do mapa) por mapa
 DOWNLOADS_SIMULTANEOS = 8
 TEMPO_REDE_S = 8
+PRAZO_TILE_S = 20
+MAX_BYTES_TILE = 2 * 1024 ** 2
 ESPERA_APOS_FALHA_S = 300   # depois de uma falha, os mapas saem sem imagem por 5 min (sem esperar a rede de novo)
 _ultima_falha = [0.0]
 
@@ -30,6 +32,12 @@ _ultima_falha = [0.0]
 def lonlat_para_mercator(lon, lat):
     lon, lat = np.asarray(lon, dtype=float), np.clip(np.asarray(lat, dtype=float), -85.05, 85.05)
     return RAIO_TERRA * np.radians(lon), RAIO_TERRA * np.log(np.tan(np.pi / 4 + np.radians(lat) / 2))
+
+
+def para_mercator(geom):
+    """Geometria shapely de lon/lat (graus) para Web Mercator (metros, EPSG:3857), para desenhar sobre os tiles."""
+    import shapely
+    return shapely.transform(geom, lambda xy: np.column_stack(lonlat_para_mercator(xy[:, 0], xy[:, 1])))
 
 
 def mercator_para_lon(x):
@@ -49,10 +57,7 @@ def _tile(lon: float, lat: float, zoom: int) -> tuple[int, int]:
 
 @lru_cache(maxsize=512)
 def _baixar_tile(zoom: int, x: int, y: int) -> bytes:
-    pedido = urllib.request.Request(URL_SATELITE.format(x=x, y=y, z=zoom),
-                                    headers={"User-Agent": f"{APP_NOME}/{APP_VERSAO}"})
-    with urllib.request.urlopen(pedido, timeout=TEMPO_REDE_S) as resposta:
-        return resposta.read()
+    return ler_url(URL_SATELITE.format(x=x, y=y, z=zoom), TEMPO_REDE_S, MAX_BYTES_TILE, PRAZO_TILE_S)
 
 
 def mosaico(limites_lonlat: tuple[float, float, float, float]):

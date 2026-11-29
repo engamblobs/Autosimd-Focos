@@ -53,6 +53,8 @@ BASES_USADAS = [
     "mun-brGEOJSON/NM_UF_*.geojson",
     "tiGEOJSON/TI-BR.geojson",
     "ucGEOJSON/UC-BR.geojson",
+    "localidades/localidades_ibge_2022.parquet",        # Vulnerabilidade (core.localidades)
+    "localidades/territorios_quilombolas_2022.parquet",
 ]
 # Vão se existirem: controle da atualização pelo INPE (dias provisórios são baixados de novo no Windows)
 BASES_OPCIONAIS = ["atualizacao_inpe.json"]

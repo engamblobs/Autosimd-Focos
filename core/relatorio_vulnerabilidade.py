@@ -12,39 +12,36 @@ A4 retrato, mesmo cabeçalho e rodapé dos outros PDFs:
 4. **método e limites** — o texto de ``METODOLOGIA_VULNERABILIDADE`` (docs/07 §13), fontes e créditos.
 
 ``pacote_vulnerabilidade`` junta o PDF, os GeoJSON (localidades com a classe, eventos e cones) e a planilha.
-Quem chama fecha as figuras (``plt.close``) — aqui elas são fechadas depois de entrar no PDF.
+As figuras são ``matplotlib.figure.Figure`` (``core.graficos_base``), fora do pyplot: o coletor de lixo as
+libera; ``pacote_vulnerabilidade`` ainda chama ``produto.fechar_figuras`` no fim, mesmo com erro.
 """
 
-import io
 import json
 import re
-import zipfile
 from datetime import datetime
 from xml.sax.saxutils import escape
 
 import matplotlib
 
 matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
+from core.graficos_base import nova_figura  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 import shapely  # noqa: E402
 from matplotlib.dates import DateFormatter  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
 from matplotlib.patches import Patch  # noqa: E402
-from matplotlib.ticker import FuncFormatter  # noqa: E402
 from reportlab.lib import colors  # noqa: E402
-from reportlab.lib.pagesizes import A4  # noqa: E402
-from reportlab.platypus import KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, TableStyle  # noqa: E402
+from reportlab.platypus import KeepTogether, PageBreak, Paragraph, Spacer, TableStyle  # noqa: E402
 
 from core.config import APP_NOME, CREDITO_OPEN_METEO, CREDITO_SATELITE  # noqa: E402
-from core.fundo_satelite import lonlat_para_mercator, mercator_para_lat, mercator_para_lon, mosaico  # noqa: E402
+from core.fundo_satelite import lonlat_para_mercator, para_mercator  # noqa: E402
+from core.mapas import eixos_sobre_satelite, finalizar_mapa_satelite, preencher_poligono  # noqa: E402
 from core.relatorio_pdf import (  # noqa: E402
-    LARGURA_UTIL, MARGEM, CanvasNumerado, _tabela_indicadores, cabecalho_pdf, estilos_pdf,
-    imagem_figura, tabela_pdf,
+    LARGURA_UTIL, _tabela_indicadores, cabecalho_pdf, estilos_pdf, imagem_figura, imagem_limitada, montar_pdf,
+    tabela_pdf,
 )
-from core.territorios import poligonos_de  # noqa: E402
-from core.texto import fmt_inteiro, fmt_numero, nome_arquivo, nome_proprio  # noqa: E402
+from core.texto import fmt_inteiro, fmt_numero, nome_arquivo, nome_proprio, planilha_segura  # noqa: E402
 from core.vulnerabilidade import (  # noqa: E402
     CORES_CLASSE, FAIXAS_IQAR_PM25, METODOLOGIA_VULNERABILIDADE, AnaliseVulnerabilidade, dissolver_cones,
     geojson_dos_cones, resumo_por_classe,
@@ -108,40 +105,18 @@ def texto_da_situacao(analise: AnaliseVulnerabilidade, n: int = 6) -> str:
 
 # ---------------------------------------------------------------------- figuras
 
-def _em_mercator(geom):
-    return shapely.transform(geom, lambda xy: np.column_stack(lonlat_para_mercator(xy[:, 0], xy[:, 1])))
-
-
-def _preencher(ax, geom, **estilo):
-    from matplotlib.patches import Polygon as PoligonoMpl
-    for parte in poligonos_de(geom):
-        ax.add_patch(PoligonoMpl(np.asarray(parte.exterior.coords), closed=True, **estilo))
-
-
 def mapa_estatico(analise: AnaliseVulnerabilidade, municipio_geom, nome: str, fundo: bool = True,
                   rotulos: int = 8):
     """Mapa da página 1: satélite (Sentinel-2 cloudless), cones dissolvidos, eventos e frentes, setas do vento
     para onde sopra e as localidades pela classe de risco (as ``rotulos`` mais altas com o nome)."""
-    fig, ax = plt.subplots(figsize=(9, 7.4), dpi=150)
-    geom = _em_mercator(municipio_geom)
-    x0, y0, x1, y1 = geom.bounds
-    mx, my = (x1 - x0) * 0.06, (y1 - y0) * 0.06
-    ax.set_xlim(x0 - mx, x1 + mx)
-    ax.set_ylim(y0 - my, y1 + my)
-    imagem = None
-    if fundo:
-        imagem = mosaico((float(mercator_para_lon(x0 - mx)), float(mercator_para_lat(y0 - my)),
-                          float(mercator_para_lon(x1 + mx)), float(mercator_para_lat(y1 + my))))
-    if imagem is not None:
-        ax.imshow(imagem[0], extent=imagem[1], origin="upper", zorder=0, interpolation="bilinear")
-    else:
-        ax.set_facecolor("#F1F3EE")
-    for parte in poligonos_de(geom):
-        ax.plot(*parte.exterior.xy, color="#00E5FF" if imagem is not None else "#1E88E5", linewidth=1.8, zorder=5)
+    fig, ax = nova_figura(figsize=(9, 7.4), dpi=150)
+    geom = para_mercator(municipio_geom)
+    x0, _, x1, _ = geom.bounds
+    imagem = eixos_sobre_satelite(ax, geom, 0.06, fundo, cor_sem_imagem="#F1F3EE")
     legenda = []
     for cone in dissolver_cones(analise.cones):
         fogo = cone["tipo"] == "fogo"
-        _preencher(ax, _em_mercator(cone["poligono"]), facecolor="#FF5722" if fogo else "#B0BEC5",
+        preencher_poligono(ax, para_mercator(cone["poligono"]), facecolor="#FF5722" if fogo else "#B0BEC5",
                    edgecolor="#BF360C" if fogo else "#607D8B", linewidth=0.6, alpha=0.18 + 0.12 * cone["sobreposicao"],
                    zorder=2)
     if analise.cones:
@@ -149,9 +124,9 @@ def mapa_estatico(analise: AnaliseVulnerabilidade, municipio_geom, nome: str, fu
                     Patch(facecolor="#B0BEC5", alpha=0.6, label="Fumaça em 6 h")]
     ev = analise.eventos
     for linha in ev.itertuples():
-        _preencher(ax, _em_mercator(linha.geometria), facecolor="none", edgecolor="#D50000", linewidth=1.1, zorder=3)
+        preencher_poligono(ax, para_mercator(linha.geometria), facecolor="none", edgecolor="#D50000", linewidth=1.1, zorder=3)
         if linha.frente is not None:
-            _preencher(ax, _em_mercator(linha.frente), facecolor="#FFAB00", edgecolor="#FF6D00", linewidth=0.6,
+            preencher_poligono(ax, para_mercator(linha.frente), facecolor="#FFAB00", edgecolor="#FF6D00", linewidth=0.6,
                        alpha=0.9, zorder=3)
         if not pd.isna(linha.vento_para_graus) and not pd.isna(linha.vento_kmh):
             cx, cy = lonlat_para_mercator(np.array([linha.lon]), np.array([linha.lat]))
@@ -180,15 +155,9 @@ def mapa_estatico(analise: AnaliseVulnerabilidade, municipio_geom, nome: str, fu
                     fontweight="bold", color="white" if imagem is not None else "#222", zorder=8,
                     bbox=dict(boxstyle="round,pad=0.15", fc="#00000088" if imagem is not None else "#FFFFFFCC",
                               ec="none"))
-    ax.set_aspect("equal")
-    ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{mercator_para_lon(v):.1f}"))
-    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{mercator_para_lat(v):.1f}"))
-    ax.tick_params(labelsize=7)
     ax.set_title(f"Localidades sob risco de fogo e fumaça — {nome}", fontsize=11, fontweight="bold")
     ax.legend(handles=legenda, loc="upper center", bbox_to_anchor=(0.5, -0.05), ncol=3, fontsize=7, frameon=False)
-    fig.tight_layout(rect=(0, 0.03, 1, 1))
-    fig.text(0.5, 0.01, CREDITO_SATELITE if imagem is not None else
-             "Imagem de satélite indisponível (sem conexão com a internet).", ha="center", fontsize=6, color="#555")
+    finalizar_mapa_satelite(fig, ax, imagem)
     return fig
 
 
@@ -198,7 +167,7 @@ def grafico_severidade(passagens: pd.DataFrame | None, eventos: pd.DataFrame, n:
         return None
     ordem = eventos.assign(ativo=eventos["status"] == "Ativo")
     top = ordem.sort_values(["ativo", "severidade"], ascending=False).head(n)["id_evento"]
-    fig, ax = plt.subplots(figsize=(10, 3.2), dpi=150)
+    fig, ax = nova_figura(figsize=(10, 3.2), dpi=150)
     for id_evento in top:
         serie = passagens[passagens["id_evento"] == id_evento]
         if len(serie):
@@ -235,7 +204,7 @@ def grafico_vento(vento: pd.DataFrame | None, eventos: pd.DataFrame, agora):
     hora = (serie["hora"] - pd.Timedelta(hours=3)).to_numpy()        # UTC → horário de Belém
     v = serie["velocidade_kmh"].to_numpy(dtype=float)
     para = np.radians((serie["direcao_graus"].to_numpy(dtype=float) + 180) % 360)
-    fig, ax = plt.subplots(figsize=(10, 2.8), dpi=150)
+    fig, ax = nova_figura(figsize=(10, 2.8), dpi=150)
     ax.plot(hora, v, color="#1565C0", linewidth=1.6)
     ax.quiver(hora, v, np.sin(para), np.cos(para), color="#455A64", scale=28, width=0.003, zorder=3)
     ax.set_ylim(0, max(v.max() * 1.35, 10))
@@ -258,7 +227,7 @@ def grafico_pm25(pm25: pd.DataFrame | None, analise: AnaliseVulnerabilidade, ago
     top = loc.sort_values("pm25_max", ascending=False).drop_duplicates("pm25_max").head(n)
     inicio = pd.Timestamp(agora)
     janela = pm25[(pm25["hora"] >= inicio) & (pm25["hora"] < inicio + pd.Timedelta(hours=24))]
-    fig, ax = plt.subplots(figsize=(10, 3.2), dpi=150)
+    fig, ax = nova_figura(figsize=(10, 3.2), dpi=150)
     teto = max(float(top["pm25_max"].max()) * 1.15, 60)
     limites = sorted({lim for lim, _ in FAIXAS_IQAR_PM25} | {teto})
     for baixo, alto in zip(limites[:-1], limites[1:]):
@@ -302,15 +271,6 @@ def tabela_prioridade(analise: AnaliseVulnerabilidade) -> pd.DataFrame:
         "Dist. sede (km)": [_km(v) for v in loc["dist_sede_km"]],
         "Latitude": loc["lat"].round(5), "Longitude": loc["lon"].round(5),
     })
-
-
-def _imagem_limitada(fig, largura: float, altura_max: float):
-    """Figura com a largura pedida, ou menor se a altura passar de ``altura_max`` (municípios compridos)."""
-    imagem = imagem_figura(fig, largura)
-    if imagem.drawHeight > altura_max:
-        escala = altura_max / imagem.drawHeight
-        imagem.drawWidth, imagem.drawHeight = imagem.drawWidth * escala, altura_max
-    return imagem
 
 
 def _celula(texto, estilo):
@@ -432,7 +392,7 @@ def historia_vulnerabilidade(analise: AnaliseVulnerabilidade, municipio: str, es
         Spacer(1, 4),
         Paragraph(escape(texto_da_situacao(analise)), est["nota"].clone("Situacao", fontSize=9, leading=12)),
         Spacer(1, 6),
-        _imagem_limitada(figuras["mapa"], 470, ALTURA_MAPA_PT),
+        imagem_limitada(figuras["mapa"], 470, ALTURA_MAPA_PT),
     ]
     for aviso in [*(ao_vivo or {}).get("avisos", []), *analise.avisos]:
         historia.append(Paragraph(f"⚠ {escape(aviso)}", est["nota"]))
@@ -456,13 +416,9 @@ def gerar_pdf_vulnerabilidade(analise: AnaliseVulnerabilidade, municipio: str, e
     """(PDF, nome do arquivo, figuras) do boletim; ``ao_vivo`` = ``buscar_dados_ao_vivo`` (ou None)."""
     historia, figuras = historia_vulnerabilidade(analise, municipio, estado, municipio_geom, ao_vivo,
                                                  ultimo_dia_base, fundo, agora, figuras=figuras)
-    buffer = io.BytesIO()
-    doc = SimpleDocTemplate(buffer, pagesize=A4, leftMargin=MARGEM, rightMargin=MARGEM, topMargin=MARGEM,
-                            bottomMargin=45, title=f"{APP_NOME} — Localidades sob risco — {nome_proprio(municipio)}",
-                            author=APP_NOME)
-    doc.build(historia, canvasmaker=CanvasNumerado)
+    pdf = montar_pdf(historia, f"{APP_NOME} — Localidades sob risco — {nome_proprio(municipio)}")
     nome_pdf = f"localidades_risco_fogo_{nome_arquivo(municipio)}_{analise.momento:%Y%m%d_%H%M}.pdf"
-    return buffer.getvalue(), nome_pdf, figuras
+    return pdf, nome_pdf, figuras
 
 
 def geojson_localidades(analise: AnaliseVulnerabilidade) -> str:
@@ -497,29 +453,35 @@ def geojson_eventos(analise: AnaliseVulnerabilidade) -> str:
     return json.dumps({"type": "FeatureCollection", "features": feicoes}, ensure_ascii=False)
 
 
-def pacote_vulnerabilidade(pdf: bytes, nome_pdf: str, analise: AnaliseVulnerabilidade, figuras: dict) -> tuple[bytes, str]:
-    """ZIP com o PDF, os GeoJSON (localidades, eventos, cones — abrem no QGIS), a planilha e os PNG."""
-    from core.produto import png
-    base = nome_pdf.removesuffix(".pdf")
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr(nome_pdf, pdf)
-        z.writestr("localidades.geojson", geojson_localidades(analise))
-        z.writestr("eventos_de_fogo.geojson", geojson_eventos(analise))
-        z.writestr("cones_fogo_fumaca.geojson", geojson_dos_cones(dissolver_cones(analise.cones)))
-        planilha = io.BytesIO()
-        with pd.ExcelWriter(planilha) as escritor:
-            tabela_prioridade(analise).to_excel(escritor, sheet_name="Prioridade", index=False)
-            analise.localidades.drop(columns=["ponto"], errors="ignore").to_excel(
-                escritor, sheet_name="Todas as localidades", index=False)
-            analise.eventos.drop(columns=["geometria", "frente"]).assign(
-                inicio=lambda d: d["inicio"].astype(str), ultima_deteccao=lambda d: d["ultima_deteccao"].astype(str)
-            ).to_excel(escritor, sheet_name="Eventos", index=False)
-        z.writestr("localidades_e_eventos.xlsx", planilha.getvalue())
+def arquivos_vulnerabilidade(pdf: bytes, nome_pdf: str, analise: AnaliseVulnerabilidade, figuras: dict) -> dict:
+    """Arquivos do pacote do boletim: o PDF, os GeoJSON (localidades, eventos, cones — abrem no QGIS), a planilha e
+    os PNG. Fecha as figuras no fim, mesmo com erro."""
+    from core.produto import fechar_figuras, png
+    try:
+        arquivos = {
+            nome_pdf: pdf,
+            "localidades.geojson": geojson_localidades(analise),
+            "eventos_de_fogo.geojson": geojson_eventos(analise),
+            "cones_fogo_fumaca.geojson": geojson_dos_cones(dissolver_cones(analise.cones)),
+            "localidades_e_eventos.xlsx": planilha_segura({
+                "Prioridade": tabela_prioridade(analise),
+                "Todas as localidades": analise.localidades.drop(columns=["ponto"], errors="ignore"),
+                "Eventos": analise.eventos.drop(columns=["geometria", "frente"]).assign(
+                    inicio=lambda d: d["inicio"].astype(str),
+                    ultima_deteccao=lambda d: d["ultima_deteccao"].astype(str)),
+            }),
+        }
         for chave, figura in figuras.items():
             if figura is not None:
-                z.writestr(f"figuras/{chave}.png", png(figura, dpi=150))
-    for figura in figuras.values():
-        if figura is not None:
-            plt.close(figura)
-    return buffer.getvalue(), f"{base}.zip"
+                arquivos[f"figuras/{chave}.png"] = png(figura, dpi=150)
+    finally:
+        fechar_figuras(figuras)
+    return {nome: conteudo.encode("utf-8") if isinstance(conteudo, str) else conteudo
+            for nome, conteudo in arquivos.items()}
+
+
+def pacote_vulnerabilidade(pdf: bytes, nome_pdf: str, analise: AnaliseVulnerabilidade, figuras: dict) -> tuple[bytes, str]:
+    """ZIP com os ``arquivos_vulnerabilidade`` e o nome dele."""
+    from core.produto import montar_zip
+    return montar_zip(arquivos_vulnerabilidade(pdf, nome_pdf, analise, figuras)), \
+        f"{nome_pdf.removesuffix('.pdf')}.zip"

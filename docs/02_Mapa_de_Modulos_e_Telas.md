@@ -36,9 +36,10 @@ O programa abre direto com a base local. A busca de focos novos no INPE roda em 
    ├── Município: Estado (UF; padrão Pará) + Município (os que têm focos na base)
    │   UC/TI: área protegida (as que têm focos na base, rótulo "NOME (CÓDIGO)")
    ├── Intervalo de anos (padrão: todos os anos da base)
-   ├── "Baixar automaticamente o pacote completo" (padrão: ligado)
-   └── 🚀 Processar Diagnóstico Completo
-   Antes de processar: 🗺️ mapa interativo do estado escolhido (padrão Pará) — clique num município = diagnóstico
+   └── "Baixar automaticamente o pacote completo" (padrão: desligado desde 28/11/2026)
+   Sem botão de processar (28/11/2026): escolher o município, a UC ou a TI processa sozinho; mudar o período com um
+   diagnóstico aberto refaz o diagnóstico; trocar o estado espera a escolha do município
+   Antes de escolher: 🗺️ mapa interativo do estado escolhido (padrão Pará) — clique num município = diagnóstico
    Município
    ├── Resumo executivo: 6 indicadores (docs/07 §2), cada um com explicação (help)
    ├── 🧭 Localização: Brasil com o estado destacado e o estado com o território apontado (docs/10 §3)
@@ -55,7 +56,8 @@ O programa abre direto com a base local. A busca de focos novos no INPE roda em 
    ├── 📊 Estatísticas de focos ativos no município (modelo INPE, docs/07 §8) — seção que se atualiza sozinha
    │   ├── Controles: ano de referência, mês do dia a dia, faixa de percentis, janela do mais/menos intenso,
    │   │   linhas dos comparativos, uma linha por ano no acumulado
-   │   ├── Abas: Mês a mês · Dia a dia · Comparativo mensal · semanal · 1º semestre · 2º semestre · Acumulado
+   │   ├── Abas: Mês a mês · Dia a dia · Comparativo mensal · semanal (em sequência, com a linha do tempo para
+   │   │   voltar meses e anos) · 1º semestre · 2º semestre · Acumulado
    │   │   (tabelas com destaque do INPE; gráficos interativos Altair: dica, zoom, legenda clicável)
    │   └── "Usar estes parâmetros no relatório (PDF e pacote)" quando os controles mudam
    ├── Síntese espacial e nota metodológica
@@ -76,9 +78,14 @@ O programa abre direto com a base local. A busca de focos novos no INPE roda em 
 
 ## Padrões de tela
 
-- Os resultados aparecem ao clicar em **Processar** e continuam na tela até mudar o território ou o período na barra lateral (o diagnóstico fica em memória e não é recalculado a cada clique).
-- **Visualização dashboard** (pedido de 27/11/2026, modelo `REFERENCIA PARA MODO DASHBOARD.jpg`): botão **📺 Visualização dashboard / 📄 Visualização legado** no alto do painel esquerdo da página Diagnóstico; vale só para o diagnóstico de **município** (UC/TI e as outras páginas continuam como antes). Detalhes em `docs/10` §10.
-  - Painel esquerdo **recolhido** (84 px, só ícones: ☰, navegação, 📄/📺, 🚀 processar, ⬇️ pacote, ⋯); **☰** abre o painel inteiro e **« Recolher o painel** volta. Os botões funcionam recolhidos.
+- Os resultados aparecem assim que o território é escolhido (sem botão de processar, desde 28/11/2026) e continuam na tela até mudar o território ou o período na barra lateral (o diagnóstico fica em memória e não é recalculado a cada clique).
+- **Panorama no dashboard** (pedido de 28/11/2026): downloads do cenário no botão **Downloads do cenário** (ícone de download) no rodapé do painel esquerdo, acima do ⋯; municípios acima da máxima à esquerda (só a sazonalidade; tabela no botão 📋); sem o gráfico do último trimestre (docs/10 §11).
+- **Tela cheia e caixas alinhadas** (pedido de 28/11/2026, 2ª rodada): tela cheia centralizada sobre a página desfocada, com zoom de ida e volta; tabelas em tela cheia com letra maior (a mês a mês cabe inteira); nos dashboards as colunas terminam na mesma linha e as tabelas de municípios/localidades vão até o fim (docs/10 §12).
+- **Visualização dashboard** (pedido de 27/11/2026, modelo `REFERENCIA PARA MODO DASHBOARD.jpg`): botão **Visualização dashboard** (ícone de painel em blocos) ⇄ **Visualização legado** (ícone de janela com seta), o mesmo botão no mesmo lugar, no alto do painel esquerdo; vale só para o diagnóstico de **município** (UC/TI e as outras páginas continuam como antes). Detalhes em `docs/10` §10.
+  - Painel esquerdo **recolhido** (84 px, só ícones — pedido de 28/11/2026, ícones Material do Streamlit): » (abre o painel), 🏠 🔥 (páginas), dashboard ⇄ legado e, no rodapé, download (pacote do município ou downloads do cenário) acima do ⋯. Aberto, a seta « no alto volta aos ícones; o botão de esconder do Streamlit some no dashboard. Os botões funcionam recolhidos.
+- **29/11/2026:** o programa abre no dashboard; o botão dashboard ⇄ legado fica no rodapé do painel, abaixo do download e acima do ⋯; Panorama do estado sem os comparativos de 1º e 2º semestre (abas: Mês a mês, Dia a dia, Comparativo semanal, Comparativo mensal, Acumulado anual); no dashboard do Panorama a sazonalidade do estado fica acima da dos municípios acima da máxima; o mapa de abertura do Diagnóstico ocupa a altura da janela.
+- **Painel esquerdo em todas as páginas e visualizações** (28/11/2026, 3ª rodada): a seta » / « (só ícones ⇄ painel inteiro) vale também no legado e em Bases de dados (padrão: recolhido no dashboard, aberto no legado); Panorama e Diagnóstico são botões (a página aberta fica realçada); todos os botões do programa seguem o modelo do "Visualização dashboard" (secundário, ícone Material + texto, sem emoji); no painel aberto, botões e letras maiores; downloads do legado também no balão do rodapé, acima do ⋯.
+- **Bases de dados** (28/11/2026): sai da navegação; abre pelo botão **🗂️ Bases de dados** dentro do ⋯ (base INPE e sobre o sistema), aberto ou recolhido.
 - **Rodapé** (todas as páginas): logo do AutoSIMD-FOCOS; clicar nele leva à página inicial (Panorama) sem recarregar.
 - **Vulnerabilidade:** os dados ao vivo são buscados sozinhos, em segundo plano, quando a página carrega; a porcentagem aparece no canto do mapa e some ao terminar (o mapa se atualiza). O botão passou a ser "🔄 Buscar de novo agora".
 - **Diagnóstico em etapas** (pedido de 25/11/2026): as abas aparecem logo e cada uma gera só as suas figuras, na ordem das abas (Resumo → Cenário → Gráficos → Mapas → Anomalias → … → Vulnerabilidade); o que já ficou pronto aparece enquanto o resto é gerado, e o pacote PDF/.zip é montado por último. Figuras, imagens e pacote ficam guardados na sessão: mexer em qualquer controle da página não refaz nada (só trocar território, período, base ou parâmetros do relatório). O mapa sobre o satélite desiste em até 8 s se o servidor de imagens não responder e, por 5 min, sai sem imagem sem esperar a rede de novo.

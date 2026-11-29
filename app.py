@@ -14,26 +14,26 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import altair as alt
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 from streamlit.runtime.scriptrunner import get_script_run_ctx
 
-from core import config
+from core import acesso, config
 from core.atualizacao import CICLO_NOWCAST_H, AtualizadorFocos, situacao_da_base, versao_da_base
 from core.diagnostico import DiagnosticoMunicipio, diagnosticar_area, diagnosticar_municipio
 from core.estatisticas import (
     LINHAS_RESUMO, MESES_TABELA, ParametrosEstatisticas, cobertura_base, estatisticas_territorio,
-    extremos_por_coluna, notas, resolver_parametros, tabela_acumulado_exibicao, tabela_comparativo_exibicao,
-    tabela_diaria_exibicao, tabela_mensal_exibicao,
+    extremos_por_coluna, notas, resolver_parametros, semanas_em_sequencia, tabela_acumulado_exibicao,
+    tabela_comparativo_exibicao, tabela_diaria_exibicao, tabela_mensal_exibicao, tabela_semanas_exibicao,
 )
 from core.focos import (
     anos_disponiveis, areas_com_focos, carregar_focos, focos_da_area, focos_do_municipio, municipios_da_uf,
 )
 from core.graficos_estatisticas import (
-    interativo_acumulado, interativo_comparativo, interativo_nowcast, interativo_nowcast_semanal,
+    JANELAS_SEMANAS, interativo_acumulado, interativo_comparativo, interativo_nowcast, interativo_nowcast_semanal,
+    interativo_semanal_em_sequencia,
 )
 from core.grade import grade_do_territorio, nota_grade
 from core.kernel import DESVIO_KERNEL_KM
@@ -49,14 +49,14 @@ from core.panorama import (
 from core.relatorio_cenario import (
     anomalias_do_cenario, gerar_relatorio_cenario, indicadores_cenario, pacote_cenario,
 )
-from core.anomalias import TIPOS as TIPOS_ANOMALIA, texto_metodologia_markdown
+from core.anomalias import AVISO_SEM_ANOMALIAS, TIPOS as TIPOS_ANOMALIA, texto_metodologia_markdown
 from core.regioes import TIPO_IMEDIATA, TIPO_INTEGRACAO
 from core.nowcast import nowcast_territorio
 from core.vento import carregar_vento, chave_vento, vento_na_hora
-from core.localidades import BaseLocalidadesAusente, carregar_localidades
+from core.localidades import NOME_LOCALIDADES, BaseLocalidadesAusente, carregar_localidades
 from core.vulnerabilidade import (
-    MARGEM_BUSCA_GRAUS, METODOLOGIA_VULNERABILIDADE, analisar, buscar_dados_ao_vivo, dissolver_cones,
-    geojson_dos_cones, resumo_por_classe, rosa_dos_ventos,
+    METODOLOGIA_VULNERABILIDADE, analisar, buscar_dados_ao_vivo, dissolver_cones, geojson_dos_cones, no_retangulo,
+    resumo_por_classe, retangulo_de_busca, rosa_dos_ventos, substituir_busca,
 )
 from core.produto import ETAPAS_FIGURAS, fechar_figuras, figuras_anomalias, figuras_da_etapa, pacote, png
 from core.territorios import (
@@ -111,12 +111,48 @@ st.markdown("""
                      line-height: 1.15; color: #1D2B23; }
     .ficha .nota { color: #6A786E; font-size: .8rem; }
     [data-testid="stMetricLabel"] p { color: #4A5A50; font-size: .85rem; white-space: normal; }
+    /* painel esquerdo com letras maiores, legíveis (pedido de 28/11/2026) */
+    [data-testid="stSidebarUserContent"] p, [data-testid="stSidebarUserContent"] li,
+    [data-testid="stSidebarUserContent"] label, [data-testid="stSidebarUserContent"] input,
+    [data-testid="stSidebarUserContent"] summary span { font-size: 1.02rem !important; }
+    [data-testid="stSidebarUserContent"] [data-testid="stCaptionContainer"] p { font-size: .92rem !important; }
+    [data-testid="stSidebarUserContent"] h1 { font-size: 1.45rem !important; }
+    [data-testid="stSidebarUserContent"] h2, [data-testid="stSidebarUserContent"] h3 { font-size: 1.2rem !important; }
+    [data-testid="stSidebarUserContent"] button p { font-size: 1rem !important; }
     /* painel esquerdo: o bloco "⋯" (base INPE + sobre) fica preso no rodapé */
     [data-testid="stSidebarUserContent"] > div > [data-testid="stVerticalBlock"] {
         min-height: calc(100vh - 10rem); }          /* desconta o rodapé fixo da página */
     [data-testid="stSidebarUserContent"] [data-testid="stVerticalBlock"] > div:has(.st-key-rodape_lateral) {
         margin-top: auto; }
-    .st-key-ouvinte_tabelas { display: none; }      /* só escuta o duplo clique nas tabelas */
+    .st-key-ouvinte_tabelas, .st-key-ouvinte_tela_cheia { display: none; }   /* só escutam a página */
+    /* mapa de abertura do Diagnóstico: altura da janela, descontados título, aviso, legenda e rodapé */
+    .st-key-mapa_tela_toda [data-testid="stDeckGlJsonChart"] { height: max(300px, calc(100vh - 440px)) !important; }
+    .st-key-mapa_tela_toda [data-testid="stDeckGlJsonChart"] > :not([data-testid="stElementToolbar"]) {
+        height: 100% !important; }
+    .st-key-mapa_tela_toda [data-testid="stElementContainer"]:has([data-testid="stDeckGlJsonChart"]),
+    .st-key-mapa_tela_toda [data-testid="stFullScreenFrame"]:not(.tc-aberta):has([data-testid="stDeckGlJsonChart"]) {
+        height: auto !important; }
+    /* tela cheia: item no centro, sobre a página desfocada (o script _JS_TELA_CHEIA faz o zoom de ida e volta) */
+    [data-testid="stFullScreenFrame"].tc-aberta { background: rgba(29, 43, 35, .30) !important;
+        backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); padding: 3vh 3vw !important;
+        animation: tc-fundo .22s ease-out; }
+    [data-testid="stFullScreenFrame"].tc-aberta.tc-saindo { animation: tc-fundo-sai .22s ease-in forwards; }
+    @keyframes tc-fundo { from { background: rgba(29, 43, 35, 0); backdrop-filter: blur(0); } }
+    @keyframes tc-fundo-sai { to { background: rgba(29, 43, 35, 0); backdrop-filter: blur(0); } }
+    .tc-aberta > div { background: #FFFFFF; border-radius: 10px; padding: 16px 18px;
+        box-shadow: 0 20px 60px rgba(0, 0, 0, .35); max-width: 94vw; max-height: 94vh; }
+    .tc-aberta:not(.tc-tabela) > div { width: auto !important; height: auto !important; overflow: auto; }
+    .tc-tabela [data-testid="stDataFrame"] { zoom: var(--tc-zoom, 1); }
+    .tc-aberta.tc-grafico > div { width: 92vw !important; }
+    .tc-grafico > div > :not([data-testid="stElementToolbar"]) { zoom: var(--tc-zoom, 1); }
+    /* mapa interativo: ocupa a altura do cartão (sem zoom: o mapa se redesenha no tamanho novo) */
+    .tc-aberta.tc-grafico:has([data-testid="stDeckGlJsonChart"]) > div { height: 90vh !important; }
+    .tc-aberta.tc-grafico [data-testid="stDeckGlJsonChart"] > :not([data-testid="stElementToolbar"]) {
+        zoom: 1 !important; height: 100% !important; }
+    .tc-tabela [data-testid="stDataFrameResizable"] { width: var(--tc-largura) !important;
+        height: var(--tc-altura) !important; max-width: none !important; max-height: none !important; }
+    .tc-aberta [data-testid="stImage"] img { width: 90vw !important; height: auto; object-fit: contain;
+        max-height: calc(92vh - 40px) !important; }
     /* porcentagem da busca ao vivo sobre o canto inferior esquerdo do mapa da vulnerabilidade */
     .st-key-vul_carregando { position: relative; margin-top: -78px; margin-left: 14px; width: 46%; z-index: 5;
         background: rgba(29,43,35,.85); border-radius: 6px; padding: 6px 12px 2px; }
@@ -165,7 +201,8 @@ NOTA_METODOLOGICA = (
 # ------------------------------------------------- Modo dashboard (diagnóstico de município, pedido de 27/11/2026)
 
 def modo_dashboard() -> bool:
-    return bool(st.session_state.get("modo_dashboard"))
+    """Visualização dashboard; o programa abre nela (pedido de 29/11/2026). O botão leva ao legado."""
+    return bool(st.session_state.get("modo_dashboard", True))
 
 
 def dashboard_ativo() -> bool:
@@ -180,26 +217,114 @@ def dashboard_ativo() -> bool:
 
 
 def lateral_recolhida() -> bool:
-    return dashboard_ativo() and st.session_state.get("lateral_recolhida", True)
+    """Painel esquerdo só com ícones (» / «) — em todas as páginas e nas duas visualizações (pedido de
+    28/11/2026). Padrão: recolhido no dashboard, aberto no legado."""
+    return st.session_state.get("lateral_recolhida", modo_dashboard())
 
 
 def _alternar_modo():
     st.session_state["modo_dashboard"] = not modo_dashboard()
     if modo_dashboard() and "analise" not in st.session_state:
         st.session_state["diag_municipio"] = None        # nada aberto: o título espera a escolha do município
-    st.session_state["lateral_recolhida"] = True
+    st.session_state["lateral_recolhida"] = modo_dashboard()   # dashboard abre recolhido; legado, aberto
 
 
 def _alternar_lateral():
-    st.session_state["lateral_recolhida"] = not st.session_state.get("lateral_recolhida", True)
+    st.session_state["lateral_recolhida"] = not lateral_recolhida()
 
 
 def _ir_para(pagina: str):
     st.session_state["navegacao"] = pagina
 
 
-def _processar_pelo_icone():
-    st.session_state["processar_icone"] = True
+# ícones do painel esquerdo (Material Symbols, os mesmos do Streamlit — pedido de 28/11/2026)
+ICONE_ABRIR_PAINEL = ":material/keyboard_double_arrow_right:"
+ICONE_RECOLHER_PAINEL = ":material/keyboard_double_arrow_left:"
+ICONE_DASHBOARD = ":material/dashboard:"
+ICONE_LEGADO = ":material/browser_updated:"
+ICONE_DOWNLOAD = ":material/download:"
+ICONES_PAGINAS = {"🏠 Panorama do Estado": ":material/home:", "🔥 Diagnóstico": ":material/local_fire_department:"}
+
+
+def botao_de_visualizacao(ajuda: str, icone_so: bool = False):
+    """Dashboard ⇄ legado: o mesmo botão, no mesmo lugar, com o ícone da visualização para onde leva."""
+    if modo_dashboard():
+        rotulo, icone, ajuda = "Visualização legado", ICONE_LEGADO, "Voltar à visualização legado (em abas)"
+    else:
+        rotulo, icone = "Visualização dashboard", ICONE_DASHBOARD
+    st.button("" if icone_so else rotulo, key="botao_modo", icon=icone, on_click=_alternar_modo,
+              width="content" if icone_so else "stretch", help=ajuda)
+
+
+def _territorio_escolhido() -> str | None:
+    ss = st.session_state
+    return ss.get("diag_municipio" if ss.get("diag_tipo", config.TIPO_MUNICIPIO) == config.TIPO_MUNICIPIO
+                  else "diag_area")
+
+
+def _ao_escolher_para_processar():
+    """Escolher o município, a UC ou a TI processa o diagnóstico sozinho (pedido de 28/11/2026)."""
+    if _territorio_escolhido():
+        st.session_state["processar_escolha"] = True
+
+
+def _ao_mudar_periodo():
+    """Mudar o período com um diagnóstico aberto refaz o diagnóstico no período novo."""
+    if _territorio_escolhido() and st.session_state.get("analise"):
+        st.session_state["processar_escolha"] = True
+
+
+def balao_de_downloads(rotulo: str, chave: str, conteudo):
+    """Botão de download do rodapé do painel (só o ícone com o painel recolhido) que abre um balão."""
+    recolhida = lateral_recolhida()
+    with st.container(key=chave), st.popover("" if recolhida else rotulo, icon=ICONE_DOWNLOAD,
+                                             width="content" if recolhida else "stretch", help=rotulo):
+        conteudo()
+
+
+def downloads_do_cenario_no_rodape(*argumentos):
+    """Relatório, pacote e GeoJSON do cenário num balão do rodapé do painel (legado e dashboard)."""
+    no_rodape_do_painel(lambda: balao_de_downloads("Downloads do cenário", "dash_downloads_estado",
+                                                   lambda: downloads_cenario(*argumentos)))
+
+
+def realcar_pagina_aberta(prefixo: str, pagina: str):
+    """Botão da página aberta realçado (painel aberto ``menu_pagina_`` e recolhido ``icone_pagina_``)."""
+    if pagina in ICONES_PAGINAS:
+        st.markdown(f"<style>.st-key-{prefixo}{list(PAGINAS).index(pagina)} button {{ background: #E3EEEC; "
+                    "border: 2px solid #0D6E7D; }</style>", unsafe_allow_html=True)
+
+
+def separar_nota(valor: str) -> tuple[str, str]:
+    """"1.234 (média 900)" → ("1.234", "média 900"): número da ficha e a nota embaixo dele."""
+    numero, _, nota = valor.partition(" (")
+    return numero, nota.rstrip(")")
+
+
+def fichas_html(fichas) -> str:
+    """Fichas de número (rótulo, número, nota) do boletim do cenário e da vulnerabilidade."""
+    return '<div class="fichas">' + "".join(
+        f'<div class="ficha"><div class="rotulo">{escape(r)}</div><div class="numero">{escape(v)}</div>'
+        f'<div class="nota">{escape(n) if n else "&nbsp;"}</div></div>' for r, v, n in fichas) + "</div>"
+
+
+def tabela_da_regiao(diag, **kwargs):
+    """Ranking da região do município (dois cliques no município = diagnóstico dele)."""
+    if diag.ranking_regiao.empty:
+        st.caption("Região do município não identificada.")
+    else:
+        tabela(diag.ranking_regiao, chave="diag_regiao", estado=diag.estado, **kwargs)
+
+
+def aviso_base_ausente():
+    st.error(f"Nenhum dado de foco encontrado: a base {config.caminho_focos()} não existe. "
+             "Veja 🗂️ Bases de dados, no ⋯ do painel esquerdo.")
+
+
+def no_rodape_do_painel(desenhar):
+    """Downloads no rodapé do painel esquerdo, logo acima do ⋯ (pedido de 28/11/2026): ``desenhar`` é chamado
+    por ``main`` dentro do rodapé, depois da página (o rodapé é o último bloco do painel)."""
+    st.session_state["_no_rodape"] = desenhar
 
 
 # Painel recolhido: só uma coluna de botões-ícone, centralizados (pedido de 27/11/2026 — a versão que escondia
@@ -214,9 +339,23 @@ CSS_LATERAL_RECOLHIDA = """<style>
     [data-testid="stSidebar"] button { width: 56px !important; min-width: 56px !important; height: 48px;
         min-height: 48px; padding: 0 !important; justify-content: center; }
     [data-testid="stSidebar"] button p { font-size: 1.45rem !important; line-height: 1 !important; margin: 0; }
-    [data-testid="stSidebar"] button [data-testid="stIconMaterial"] { display: none; }   /* seta do ⋯ */
+    /* ícones Material (seta, visualização, download) do tamanho dos emojis; a setinha dos balões some */
+    [data-testid="stSidebar"] button [data-testid="stIconMaterial"] { font-size: 1.6rem; color: #1D2B23; }
+    [data-testid="stSidebar"] [data-testid="stPopoverButton"] div[aria-hidden="true"] { display: none; }
     [data-testid="stSidebar"] hr { margin: .2rem 0 !important; width: 44px; }
     [data-testid="stSidebar"] .st-key-rodape_lateral { width: auto !important; }
+</style>"""
+
+# Painel aberto: a seta « do topo recolhe (vira só ícones); sem o botão de esconder do Streamlit
+CSS_PAINEL_ABERTO = """<style>
+    [data-testid="stSidebarCollapseButton"] { display: none !important; }
+    .st-key-botao_lateral button [data-testid="stIconMaterial"] { font-size: 1.6rem; }
+    /* botões maiores e com letra maior no painel aberto, legado e dashboard (pedido de 28/11/2026) */
+    [data-testid="stSidebar"] [data-testid="stSidebarUserContent"] button { min-height: 3rem; padding: .5rem 1rem; }
+    [data-testid="stSidebar"] [data-testid="stSidebarUserContent"] button p { font-size: 1.15rem !important; }
+    [data-testid="stSidebar"] [data-testid="stSidebarUserContent"] button [data-testid="stIconMaterial"] {
+        font-size: 1.45rem; }
+    [data-testid="stSidebar"] .st-key-botao_lateral button { min-height: 2.6rem; padding: .3rem .7rem; }
 </style>"""
 
 # Dashboard para TV: letras grandes e tudo numa tela
@@ -231,9 +370,9 @@ CSS_DASHBOARD = """<style>
     .st-key-dash_titulo [role="group"]:hover { border-color: #C9D2C6; background: #F7F8F5; }
     .st-key-dash_titulo input { font-family: "Fira Sans Condensed", sans-serif !important; font-weight: 700 !important;
         padding: 0 !important; height: auto !important; cursor: pointer; text-overflow: ellipsis; }
-    .st-key-diag_estado input, .st-key-pan_estado_tv input { font-size: 3rem !important; line-height: 1.1 !important; color: #0D6E7D !important;
+    .st-key-diag_estado input, .st-key-pan_estado_tv input { font-size: 3rem !important; line-height: 1.3 !important; color: #0D6E7D !important;
         -webkit-text-fill-color: #0D6E7D; letter-spacing: .01em; }
-    .st-key-diag_municipio input, .st-key-pan_regiao_tv input { font-size: 2.1rem !important; line-height: 1.15 !important; color: #1D2B23 !important;
+    .st-key-diag_municipio input, .st-key-pan_regiao_tv input { font-size: 2.1rem !important; line-height: 1.3 !important; color: #1D2B23 !important;
         -webkit-text-fill-color: #1D2B23; }
     .st-key-dash_titulo input::placeholder { color: #8A968D; -webkit-text-fill-color: #8A968D; }
     .st-key-dash_titulo button[aria-label="Clear value"] { display: none; }
@@ -242,9 +381,20 @@ CSS_DASHBOARD = """<style>
                                                                    line-height: 1.15 !important; }
     [data-testid="stMetricLabel"] p { font-size: 1.05rem !important; }
     [data-testid="stTab"] p { font-size: 1rem; }
-    [class*="st-key-cartao_"] button { padding: 0 .5rem; min-height: 2rem; background: #B23A1E; color: #fff;
-                                       border: none; }
-    [class*="st-key-cartao_"] button p { color: #fff; font-weight: 700; }
+    [class*="st-key-cartao_"] button { padding: 0 .5rem; min-height: 2rem; }   /* ⇄ no padrão dos outros botões */
+    /* caixas lado a lado terminam na mesma linha e ocupam o espaço livre (pedido de 28/11/2026): cada coluna
+       estica até a mais alta e o último item dela (caixa, tabela) cresce até o fim */
+    [data-testid="stMainBlockContainer"] [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+        display: flex; flex-direction: column; }
+    [data-testid="stMainBlockContainer"] [data-testid="stColumn"] > [data-testid="stVerticalBlock"] {
+        flex: 1 1 auto; }
+    [data-testid="stMainBlockContainer"] [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > :last-child {
+        flex-grow: 1; }
+    [data-testid="stMainBlockContainer"] [data-testid="stColumn"] > [data-testid="stVerticalBlock"]
+        > [data-testid="stLayoutWrapper"]:last-child > [data-testid="stVerticalBlock"] { flex: 1 1 auto; }
+    /* tabelas que esticam até o fim da coluna: nunca menores que umas 8 linhas */
+    .st-key-tab_mun_cen_municipios [data-testid="stDataFrameResizable"],
+    .st-key-tab_mapa_vul_localidades [data-testid="stDataFrameResizable"] { min-height: 320px !important; }
 </style>"""
 
 
@@ -377,17 +527,26 @@ def _ao_mudar_vento():
 
 def acompanhar_estado_do_vento():
     """Com o vento ligado, trocar de estado na página passa a buscar o vento do estado novo."""
-    chave = chave_vento(config.BASES_DIR)
-    if chave["ligado"] and chave["estado"] != estado_em_analise():
-        obter_atualizador(str(config.BASES_DIR)).definir_vento(True, estado_em_analise())
+    if chave_vento(config.BASES_DIR)["ligado"]:
+        obter_atualizador(str(config.BASES_DIR)).acompanhar_vento(estado_em_analise())
 
 
 SEGUNDOS_ABERTO_DEPOIS = 5
 
 
+def botao_bases_de_dados():
+    """A página Bases de dados abre por aqui, dentro do ⋯ (pedido de 28/11/2026)."""
+    if st.button(":material/database: Bases de dados", key="botao_bases", on_click=_ir_para, args=(PAGINA_BASES,),
+                 width="stretch", help="Situação dos arquivos de base e atualização pelo INPE"):
+        # o botão fica dentro do fragmento do painel: o clique reexecutaria só o painel, não a página
+        contexto = get_script_run_ctx()
+        if contexto is not None and contexto.fragment_ids_this_run:
+            st.rerun(scope="app")
+
+
 @st.fragment(run_every=2)
 def painel_atualizacao(recarregar_ao_mudar: bool, compacto: bool = False):
-    """Situação da base e da busca no INPE (barra lateral); reexecuta sozinho a cada 5 s.
+    """Situação da base e da busca no INPE (barra lateral); reexecuta sozinho a cada 2 s.
 
     Quando a base muda, os dados em memória são descartados; no Panorama e em Bases de dados a página
     recarrega; no Diagnóstico só avisa, para não apagar a análise aberta. Numa execução da página
@@ -422,12 +581,16 @@ def painel_atualizacao(recarregar_ao_mudar: bool, compacto: bool = False):
     else:
         rotulo, aberto = "⋯  Base de focos (INPE) e sobre o sistema", False
     if compacto:      # painel recolhido: o mesmo conteúdo num balão aberto pelo ícone
-        with st.popover(rotulo.split(" ", 1)[0], help=rotulo.split(" ", 1)[1].strip()):
+        simbolo = rotulo.split(" ", 1)[0]
+        with st.popover("" if simbolo == "⋯" else simbolo, icon=":material/more_horiz:" if simbolo == "⋯" else None,
+                        help=rotulo.split(" ", 1)[1].strip()):
+            botao_bases_de_dados()
             conteudo_base(atualizador, estado)
             st.divider()
             conteudo_sobre()
         return
     with st.expander(rotulo, expanded=aberto):
+        botao_bases_de_dados()
         conteudo_base(atualizador, estado)
         st.divider()
         conteudo_sobre()
@@ -560,9 +723,143 @@ def _ao_clicar_no_logo():
     st.session_state["navegacao"] = PAGINA_INICIAL
 
 
+def _nada():
+    """Mudança de largura medida no navegador: só refaz a página (a medida é lida em ``largura_medida``)."""
+
+
 def ouvinte_duplo_clique():
     _ouvinte_duplo_clique(key="ouvinte_tabelas", on_duplo_change=_ao_duplo_clique,
                           on_inicio_change=_ao_clicar_no_logo)
+    _tela_cheia(key="ouvinte_tela_cheia", on_larguras_change=_nada)
+
+
+# Tela cheia (pedido de 28/11/2026): o item sai do lugar com um zoom rápido para o centro da tela, sobre a página
+# desfocada, e volta ao lugar ao fechar (botão, Esc ou clique fora). Tabelas ocupam a tela toda, com letra maior
+# (legível na TV) e rolagem; as marcadas com ``st.container(key="tabela_ajustada_...")`` (mês a mês) cabem
+# inteiras na tela. O mesmo script mede as caixas ``medir_*`` (largura dos gráficos que não esticam sozinhos).
+_JS_TELA_CHEIA = """
+export default function(componente) {
+    const { setStateValue } = componente;
+    const DURACAO = 220, ZOOM_TABELA = 1.35;
+    let origem = null, fechando = false;
+    const quadro = (el) => el && el.closest('[data-testid="stFullScreenFrame"]');
+    const conteudo = (f) => f.firstElementChild;
+    const proximoQuadro = () => new Promise((r) => requestAnimationFrame(() => r()));
+    const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
+    const esperar = async (condicao) => { for (let i = 0; i < 60 && !condicao(); i++) await pausa(15); };
+    const animar = (el, de, para, voltando) => {
+        const inicio = `translate(${de.left - para.left}px, ${de.top - para.top}px) ` +
+                       `scale(${de.width / para.width}, ${de.height / para.height})`;
+        el.style.transformOrigin = '0 0';
+        const quadros = [{ transform: inicio, opacity: 0.5 }, { transform: 'none', opacity: 1 }];
+        return el.animate(voltando ? quadros.reverse() : quadros,
+            { duration: DURACAO, easing: 'cubic-bezier(.2,.8,.2,1)', fill: voltando ? 'forwards' : 'none' }).finished;
+    };
+    const ajustarTabela = (f) => {
+        const tabela = f.querySelector('[data-testid="stDataFrame"]');
+        const caixa = f.querySelector('[data-testid="stDataFrameResizable"]');
+        const rolagem = f.querySelector('.dvn-scroller');
+        if (!tabela || !caixa || !rolagem) return;
+        const altura = rolagem.scrollHeight + 14;
+        const livreAltura = window.innerHeight * 0.92 - 40, livreLargura = window.innerWidth * 0.94 - 40;
+        const zoom = f.closest('[class*="st-key-tabela_ajustada"]')
+            ? Math.max(0.45, Math.min(livreAltura / altura, 1.8)) : ZOOM_TABELA;
+        // variáveis lidas pelas regras .tc-tabela do CSS (o React reescreve o estilo da própria tabela)
+        f.style.setProperty('--tc-zoom', String(zoom));
+        f.style.setProperty('--tc-largura', (livreLargura / zoom) + 'px');
+        f.style.setProperty('--tc-altura', Math.min(altura, livreAltura / zoom) + 'px');
+    };
+    // gráficos interativos e mapas: largura da tela e altura reduzida (zoom) até caber inteiro
+    const ajustarGrafico = (f) => {
+        const caixa = conteudo(f);
+        const partes = [...caixa.children].filter((c) => c.getAttribute('data-testid') !== 'stElementToolbar');
+        const zoomAtual = parseFloat(f.style.getPropertyValue('--tc-zoom')) || 1;
+        const altura = partes.reduce((soma, c) => soma + c.getBoundingClientRect().height, 0) / zoomAtual;
+        if (altura > 0) f.style.setProperty('--tc-zoom',
+            String(Math.min(1, (window.innerHeight * 0.94 - 50) / altura)));
+        window.dispatchEvent(new Event('resize'));        // o Vega só remede a largura quando a janela muda
+    };
+    const abrir = async (botao) => {
+        const f = quadro(botao);
+        if (!f) return;
+        origem = conteudo(f).getBoundingClientRect();
+        await esperar(() => getComputedStyle(f).position === 'fixed');
+        f.classList.add('tc-aberta');
+        if (f.querySelector('[data-testid="stDataFrame"]')) { f.classList.add('tc-tabela'); ajustarTabela(f); }
+        else if (!f.querySelector('[data-testid="stImage"]')) {
+            f.classList.add('tc-grafico');
+            for (const espera of [60, 250, 600]) setTimeout(() => f.classList.contains('tc-grafico') && ajustarGrafico(f), espera);
+        }
+        await proximoQuadro();
+        animar(conteudo(f), origem, conteudo(f).getBoundingClientRect(), false);
+    };
+    const limpar = (f) => {
+        f && f.classList.remove('tc-aberta', 'tc-tabela', 'tc-grafico', 'tc-saindo');
+        f && ['--tc-zoom', '--tc-largura', '--tc-altura'].forEach((v) => f.style.removeProperty(v));
+        f && conteudo(f) && conteudo(f).getAnimations().forEach((a) => a.cancel());
+    };
+    const fechar = async (botao) => {
+        const f = quadro(botao);
+        fechando = true;
+        try {
+            if (f && origem) {
+                const casa = f.parentElement.getBoundingClientRect();
+                f.classList.add('tc-saindo');
+                await animar(conteudo(f), { left: casa.left, top: casa.top, width: origem.width,
+                                            height: origem.height }, conteudo(f).getBoundingClientRect(), true);
+            }
+        } catch (erro) { /* animação interrompida: fecha do mesmo jeito */ }
+        botao.click();
+        await proximoQuadro();
+        limpar(f);
+        fechando = false;
+    };
+    const botaoFechar = () => document.querySelector('.tc-aberta button[aria-label="Close fullscreen"]');
+    const aoClicar = (evento) => {
+        if (fechando) return;
+        const abre = evento.target.closest('button[aria-label="Fullscreen"]');
+        if (abre) { abrir(abre); return; }
+        const fecha = evento.target.closest('button[aria-label="Close fullscreen"]') ||
+                      (evento.target.classList && evento.target.classList.contains('tc-aberta') && botaoFechar());
+        if (fecha) { evento.preventDefault(); evento.stopPropagation(); fechar(fecha); }
+    };
+    const aoTeclar = (evento) => {
+        if (evento.key !== 'Escape' || fechando || !botaoFechar()) return;
+        evento.preventDefault(); evento.stopPropagation();
+        fechar(botaoFechar());
+    };
+    // guardadas na página: o componente é montado de novo a cada execução e não pode reenviar a mesma medida
+    const medidas = window.__autosimdLarguras = window.__autosimdLarguras || {};
+    const medir = () => {
+        const novas = {};
+        document.querySelectorAll('[class*="st-key-medir_"]').forEach((el) => {
+            const chave = [...el.classList].find((c) => c.startsWith('st-key-medir_')).slice(13);
+            const largura = Math.round(el.getBoundingClientRect().width);
+            if (largura > 0) novas[chave] = largura;
+        });
+        const mudou = Object.keys(novas).some((k) => Math.abs((medidas[k] || 0) - novas[k]) > 12);
+        if (mudou) { Object.assign(medidas, novas); setStateValue('larguras', { ...medidas }); }
+        // se o Streamlit fechar a tela cheia sozinho (nova execução), tira o fundo desfocado
+        document.querySelectorAll('.tc-aberta').forEach((f) => {
+            if (!fechando && getComputedStyle(f).position !== 'fixed') limpar(f);
+        });
+    };
+    const relogio = setInterval(medir, 700);
+    document.addEventListener('click', aoClicar, true);
+    window.addEventListener('keydown', aoTeclar, true);
+    return () => {
+        clearInterval(relogio);
+        document.removeEventListener('click', aoClicar, true);
+        window.removeEventListener('keydown', aoTeclar, true);
+    };
+}
+"""
+_tela_cheia = st.components.v2.component("tela_cheia", js=_JS_TELA_CHEIA)
+
+
+def largura_medida(nome: str) -> int | None:
+    """Largura (px) da caixa ``st.container(key=f"medir_{nome}")`` no navegador; None antes da 1ª medida."""
+    return ((st.session_state.get("ouvinte_tela_cheia") or {}).get("larguras") or {}).get(nome)
 
 
 def tabela_que_aponta_no_mapa(df: pd.DataFrame, chave: str, alvos: dict, **kwargs):
@@ -621,8 +918,8 @@ def disparar_download_automatico(conteudo: bytes, nome: str):
     """, height=0, width=0)
 
 
-def botao_pacote(pacote_, rotulo: str, ajuda: str | None = None, chave: str = "botao_pacote"):
-    st.download_button(rotulo, pacote_.conteudo, file_name=pacote_.nome, mime="application/zip", type="primary",
+def botao_pacote(pacote_, rotulo: str, ajuda: str | None = None, chave: str = "botao_pacote", icone=None):
+    st.download_button(rotulo, pacote_.conteudo, file_name=pacote_.nome, mime="application/zip", icon=icone,
                        width="stretch", on_click="ignore", help=ajuda, key=chave)
 
 
@@ -659,12 +956,8 @@ def parametros_analise(df: pd.DataFrame) -> dict | None:
     no_titulo, recolhida = dashboard_ativo(), lateral_recolhida()
     ss = st.session_state
     if recolhida:
-        tipo = config.TIPO_MUNICIPIO
+        tipo = config.TIPO_MUNICIPIO if no_titulo else ss.get("diag_tipo", config.TIPO_MUNICIPIO)
     else:
-        st.sidebar.button("📄 Visualização legado" if modo_dashboard() else "📺 Visualização dashboard",
-                          key="botao_modo", on_click=_alternar_modo, width="stretch",
-                          help="Diagnóstico de município em painel único (para TV) ou na visualização de sempre, "
-                               "em abas.")
         st.sidebar.title("🛠️ Parâmetros da Análise")
         tipo = st.sidebar.radio("🎯 Escolha o Nível de Análise:", config.TIPOS_ANALISE, key="diag_tipo")
     p = {"tipo": tipo, "estado": None, "caminho_estado": None}
@@ -677,46 +970,51 @@ def parametros_analise(df: pd.DataFrame) -> dict | None:
         nomes_estados = list(estados)
         if ss.get("diag_estado") not in estados:     # padrão Pará (o clique no mapa também escolhe)
             ss["diag_estado"] = "Pará" if "Pará" in estados else nomes_estados[0]
-        if no_titulo:
+        if no_titulo or recolhida:
             p["estado"] = ss["diag_estado"]
         else:
-            p["estado"] = st.sidebar.selectbox("Selecione o Estado (UF):", nomes_estados, key="diag_estado")
+            p["estado"] = st.sidebar.selectbox("Selecione o Estado (UF):", nomes_estados, key="diag_estado",
+                                               on_change=_ao_escolher_estado)
         p["caminho_estado"] = estados[p["estado"]]
         municipios = opcoes_municipios(caminho, p["estado"])
-        if no_titulo:
+        if no_titulo or recolhida:
             if ss.get("diag_municipio") not in municipios:
                 ss["diag_municipio"] = None          # aguardando a escolha no título
             p["nome"] = ss["diag_municipio"]
-            if not recolhida:
+            if not recolhida and no_titulo:
                 st.sidebar.caption("📍 Estado e município: escolha no título do painel.")
         else:
-            if ss.get("diag_municipio") not in (municipios or ["SELECIONE"]):
-                ss.pop("diag_municipio", None)      # outro estado: volta ao primeiro município
-            p["nome"] = st.sidebar.selectbox("📍 Selecione o Município:", municipios or ["SELECIONE"],
-                                             key="diag_municipio")
+            if ss.get("diag_municipio") not in municipios:
+                ss["diag_municipio"] = None          # outro estado: espera a escolha do município
+            p["nome"] = st.sidebar.selectbox("📍 Selecione o Município:", municipios, key="diag_municipio",
+                                             placeholder="Escolha o município…", format_func=nome_proprio,
+                                             on_change=_ao_escolher_para_processar)
     else:
         texto = ("🌲 Selecione a Unidade de Conservação (UC):" if tipo == config.TIPO_UC
                  else "🏹 Selecione a Terra Indígena (TI):")
-        p["nome"] = st.sidebar.selectbox(texto, opcoes_areas(caminho, config.SIGLA_TIPO[tipo]),
-                                         key="diag_area") or "SELECIONE"
+        areas = opcoes_areas(caminho, config.SIGLA_TIPO[tipo])
+        if ss.get("diag_area") not in areas:
+            ss["diag_area"] = None                   # espera a escolha da área
+        p["nome"] = ss["diag_area"] if recolhida else st.sidebar.selectbox(
+            texto, areas, key="diag_area", placeholder="Escolha a área…", on_change=_ao_escolher_para_processar)
 
     anos = anos_disponiveis(df)
     faixa = ss.get("diag_anos")
     if not faixa or faixa[0] < anos[0] or faixa[1] > anos[-1] or faixa[0] > faixa[1]:
         ss["diag_anos"] = (anos[0], anos[-1])
-    ss.setdefault("diag_download", True)
+    ss.setdefault("diag_download", False)        # o processamento é automático: baixar só se pedir
     if recolhida:
         p["ano_inicio"], p["ano_fim"] = ss["diag_anos"]
         p["download_automatico"] = ss["diag_download"]
-        p["processar"] = ss.pop("processar_icone", False)
     else:
         p["ano_inicio"], p["ano_fim"] = st.sidebar.slider("📅 Intervalo de Anos:", min_value=anos[0],
-                                                          max_value=anos[-1], step=1, key="diag_anos")
+                                                          max_value=anos[-1], step=1, key="diag_anos",
+                                                          on_change=_ao_mudar_periodo)
         st.sidebar.divider()
         st.sidebar.subheader("Opções de Download")
         p["download_automatico"] = st.sidebar.checkbox(
             "Baixar automaticamente o pacote completo (Relatório PDF, Metadados e Imagens PNG)", key="diag_download")
-        p["processar"] = st.sidebar.button("🚀 Processar Diagnóstico Completo", type="primary", width="stretch")
+    p["processar"] = ss.pop("processar_escolha", False)
     if ss.pop("processar_pelo_mapa", False):     # clique no mapa, dois cliques na tabela ou escolha no título
         p["processar"], p["download_automatico"] = True, False
     if not p.get("nome"):
@@ -822,9 +1120,9 @@ def mostrar_territorio(df: pd.DataFrame, p: dict):
 
     if municipio and modo_dashboard():
         mostrar_dashboard(df, p, diag, est, nowcast, cache, situacao, chave)
-        if lateral_recolhida():
-            with st.sidebar:
-                exportar_pacote(df, diag, cache, est, nowcast, situacao, municipio, modo="icone")
+        # pacote no rodapé do painel esquerdo, acima do ⋯ (pedido de 28/11/2026)
+        no_rodape_do_painel(lambda: exportar_pacote(df, diag, cache, est, nowcast, situacao, municipio,
+                                                    modo="icone"))
         return
 
     nomes = ["Resumo", "Cenário atual", "Gráficos e rankings", "Mapas", "Anomalias",
@@ -865,10 +1163,7 @@ def mostrar_territorio(df: pd.DataFrame, p: dict):
                 tabela(diag.ranking_estado, chave="diag_estado", estado=diag.estado)
             with t2:
                 st.markdown(f"**Comparativo na {diag.titulo_regiao} ({diag.ano_fim})**")
-                if diag.ranking_regiao.empty:
-                    st.caption("Região do município não identificada.")
-                else:
-                    tabela(diag.ranking_regiao, chave="diag_regiao", estado=diag.estado)
+                tabela_da_regiao(diag)
     with abas[3]:
         figuras = figuras_etapa(cache, "mapas", diag, est, nowcast, "Desenhando os mapas...")
         st.markdown("### 🗺️ Mapeamento Espacial e Sazonalidade Trimestral")
@@ -917,8 +1212,9 @@ def mostrar_territorio(df: pd.DataFrame, p: dict):
     if municipio:
         with abas[8]:
             secao_vulnerabilidade(df, diag, situacao)
-    with st.sidebar, st.container(border=True):
-        exportar_pacote(df, diag, cache, est, nowcast, situacao, municipio)
+    # downloads no rodapé do painel esquerdo, acima do ⋯, como no dashboard (pedido de 28/11/2026)
+    no_rodape_do_painel(lambda: exportar_pacote(df, diag, cache, est, nowcast, situacao, municipio,
+                                                modo="balao"))
 
 
 def _proximo_mapa(nome: str, total: int):
@@ -938,7 +1234,7 @@ def cartao_de_mapa(nome: str, opcoes: list[tuple[str, object]], cache: dict, vaz
         c_titulo, c_botao = st.columns([5, 1], vertical_alignment="center")
         c_titulo.markdown(f"**{opcoes[atual][0]}**")
         if len(opcoes) > 1:
-            c_botao.button("⇄", key=f"botao_{nome}", on_click=_proximo_mapa, args=(nome, len(opcoes)),
+            c_botao.button(":material/swap_horiz:", key=f"botao_{nome}", on_click=_proximo_mapa, args=(nome, len(opcoes)),
                            help=f"Ver: {opcoes[(atual + 1) % len(opcoes)][0]}", width="stretch")
         mostrar_figura(opcoes[atual][1], cache=cache)
 
@@ -1009,16 +1305,12 @@ def mostrar_dashboard(df, p: dict, diag, est, nowcast, cache: dict, situacao: di
             cartao_de_mapa("recorrencia", [("Recorrência", mapas["mapa_recorrencia"])], cache)
         with c2:
             cartao_de_mapa("anomalia", tipos_anomalia, cache,
-                           "Anomalias indisponíveis: são precisos pelo menos 3 anos completos de referência no "
-                           "período.")
+                           AVISO_SEM_ANOMALIAS)
     with esquerda:
         with st.container(border=True):
             secao_estatisticas(diag.focos, diag.municipio, diag.ano_inicio, diag.ano_fim, chave, compacto=True)
         st.markdown(f"#### Comparativo na {diag.titulo_regiao} ({diag.ano_fim})")
-        if diag.ranking_regiao.empty:
-            st.caption("Região do município não identificada.")
-        else:
-            tabela(diag.ranking_regiao, chave="diag_regiao", estado=diag.estado, height=390)
+        tabela_da_regiao(diag, height=390)
     with direita:
         secao_vulnerabilidade(df, diag, situacao, dashboard=True)
     with esquerda, st.container(border=True, key="dash_downloads"):     # a caixa vermelha do modelo
@@ -1045,37 +1337,52 @@ def pacote_do_diagnostico(df, diag, cache, est, nowcast, situacao: dict, municip
     return cache["pacote"][1]
 
 
+ROTULOS_DOWNLOAD = ("Diagnóstico resumido (PDF)", "Diagnóstico completo (PDF)", "Pacote completo (.zip)")
+ICONES_DOWNLOAD = (":material/description:", ":material/picture_as_pdf:", ":material/folder_zip:")
+
+
 def botoes_de_download(pacote_):
     """Os três downloads (pedido de 27/11/2026): resumido, completo (com a vulnerabilidade) e o pacote inteiro."""
-    st.download_button("📄 Diagnóstico resumido (PDF)", pacote_.pdf_resumido, file_name=pacote_.nome_pdf_resumido,
-                       mime="application/pdf", on_click="ignore", width="stretch", key="baixar_resumido",
+    st.download_button(ROTULOS_DOWNLOAD[0], pacote_.pdf_resumido, file_name=pacote_.nome_pdf_resumido,
+                       icon=ICONES_DOWNLOAD[0], mime="application/pdf", on_click="ignore", width="stretch", key="baixar_resumido",
                        help="Resumo, cenário atual, gráficos, os 4 mapas numa página e as estatísticas.")
-    st.download_button("📑 Diagnóstico completo (PDF)", pacote_.pdf, file_name=pacote_.nome_pdf,
-                       mime="application/pdf", on_click="ignore", width="stretch", key="baixar_completo",
+    st.download_button(ROTULOS_DOWNLOAD[1], pacote_.pdf, file_name=pacote_.nome_pdf,
+                       icon=ICONES_DOWNLOAD[1], mime="application/pdf", on_click="ignore", width="stretch", key="baixar_completo",
                        help="Tudo do diagnóstico, com o boletim das localidades sob risco anexado no fim.")
-    botao_pacote(pacote_, "📦 Pacote completo (.zip)",
+    botao_pacote(pacote_, ROTULOS_DOWNLOAD[2], icone=ICONES_DOWNLOAD[2],
                  ajuda="Os dois PDFs, o boletim da vulnerabilidade, planilhas, GeoJSON para o QGIS, CSV e as imagens.")
 
 
 def exportar_pacote(df, diag, cache, est, nowcast, situacao: dict, municipio: bool, modo: str = "lateral"):
-    """Downloads do diagnóstico. ``modo``: "lateral" (painel esquerdo do legado), "caixa" (dashboard, abaixo do
-    comparativo) ou "icone" (painel recolhido: só o ⬇️ do pacote)."""
+    """Downloads do diagnóstico. ``modo``: "balao" (legado: botão no rodapé do painel esquerdo), "caixa"
+    (dashboard, abaixo do comparativo), "lateral" (o conteúdo do balão) ou "icone" (dashboard: botão do pacote no
+    rodapé do painel)."""
     if diag.focos.empty:
         if modo != "icone":
             st.warning("Sem dados para exportar no período")
         return
     pacote_ = pacote_do_diagnostico(df, diag, cache, est, nowcast, situacao, municipio)
+    if modo == "balao":          # legado: no rodapé do painel; o download automático sai fora do balão
+        if pacote_ is not None and st.session_state.pop("baixar_agora", False):
+            disparar_download_automatico(pacote_.conteudo, pacote_.nome)
+            st.toast("✅ Diagnóstico concluído! O download do pacote completo (.zip) foi iniciado.")
+        balao_de_downloads("Downloads do diagnóstico", "downloads_diagnostico",
+                           lambda: exportar_pacote(df, diag, cache, est, nowcast, situacao, municipio, "lateral"))
+        return
     if modo == "icone":
         if pacote_ is not None:
-            botao_pacote(pacote_, "⬇️", ajuda="Baixar o pacote completo (PDFs, planilhas, GeoJSON, PNG)",
-                         chave="icone_pacote")
+            recolhida = lateral_recolhida()
+            st.download_button("" if recolhida else "Baixar o pacote completo", pacote_.conteudo,
+                               file_name=pacote_.nome, mime="application/zip", icon=ICONE_DOWNLOAD,
+                               on_click="ignore", key="icone_pacote", width="content" if recolhida else "stretch",
+                               help="Baixar o pacote completo (PDFs, planilhas, GeoJSON, PNG)")
         return
     st.markdown("**📦 Downloads do diagnóstico**")
     if pacote_ is None:
         st.caption("⏳ Preparando os arquivos: aguardando os focos, o vento e a fumaça ao vivo para o boletim das "
                    "localidades…")
-        for rotulo in ("📄 Diagnóstico resumido (PDF)", "📑 Diagnóstico completo (PDF)", "📦 Pacote completo (.zip)"):
-            st.button(rotulo, disabled=True, width="stretch", key=f"espera_{rotulo[:2]}")
+        for i, (rotulo, icone) in enumerate(zip(ROTULOS_DOWNLOAD, ICONES_DOWNLOAD)):
+            st.button(rotulo, icon=icone, disabled=True, width="stretch", key=f"espera_{i}")
         return
     if st.session_state.pop("baixar_agora", False):
         disparar_download_automatico(pacote_.conteudo, pacote_.nome)
@@ -1087,32 +1394,41 @@ def exportar_pacote(df, diag, cache, est, nowcast, situacao: dict, municipio: bo
 
 # ------------------------------------------------- Cenário atual (nowcast)
 
-def localidades_do_municipio(sigla_uf: str | None, municipio: str) -> pd.DataFrame:
-    loc = carregar_localidades(sigla_uf)
+@st.cache_data(show_spinner=False, max_entries=8)
+def _localidades_em_cache(bases_dir: str, versao: int, sigla_uf: str | None, municipio: str) -> pd.DataFrame:
+    loc = carregar_localidades(sigla_uf, Path(bases_dir))
     return loc[loc["municipio"].astype(str).map(chave_nome) == chave_nome(municipio)].reset_index(drop=True)
 
 
-def _buscar_ao_vivo(chave: tuple, poligono, localidades):
-    st.session_state["vulnerabilidade_ao_vivo"] = (chave, buscar_dados_ao_vivo(poligono, localidades))
+def localidades_do_municipio(sigla_uf: str | None, municipio: str) -> pd.DataFrame:
+    """Localidades do município, lidas uma vez (a página reexecuta a cada segundo durante a busca ao vivo);
+    a leitura é refeita se o arquivo da base mudar."""
+    caminho = config.pasta_localidades() / NOME_LOCALIDADES
+    versao = caminho.stat().st_mtime_ns if caminho.exists() else 0
+    return _localidades_em_cache(str(config.BASES_DIR), versao, sigla_uf, municipio)
+
+
+def _buscar_de_novo():
+    """Descarta os dados ao vivo da sessão; a busca em segundo plano refaz o trabalho sem travar a página."""
+    st.session_state.pop("vulnerabilidade_ao_vivo", None)
+    for futuro, _ in st.session_state.get("buscas_ao_vivo", {}).values():
+        futuro.cancel()
+    st.session_state["buscas_ao_vivo"] = {}
 
 
 @st.cache_resource(show_spinner=False)
 def executor_ao_vivo():
     from concurrent.futures import ThreadPoolExecutor
-    return ThreadPoolExecutor(max_workers=2, thread_name_prefix="ao-vivo")
+    return ThreadPoolExecutor(max_workers=4, thread_name_prefix="ao-vivo")   # compartilhado pelas sessões
 
 
 def busca_em_segundo_plano(chave: tuple, poligono, localidades) -> tuple:
     """Começa (uma vez por município) a busca dos eventos, do vento e da fumaça sem travar a página;
     devolve (futuro, progresso) — progresso["fracao"] vai de 0 a 1."""
-    buscas = st.session_state.setdefault("buscas_ao_vivo", {})
-    if chave not in buscas:
-        progresso = {"fracao": 0.0}
-        futuro = executor_ao_vivo().submit(buscar_dados_ao_vivo, poligono, localidades, None,
-                                           lambda f: progresso.update(fracao=f))
-        buscas.clear()
-        buscas[chave] = (futuro, progresso)
-    return buscas[chave]
+    return substituir_busca(
+        st.session_state.setdefault("buscas_ao_vivo", {}), chave,
+        lambda progresso: executor_ao_vivo().submit(buscar_dados_ao_vivo, poligono, localidades, None,
+                                                    lambda f: progresso.update(fracao=f)))
 
 
 @st.fragment(run_every=1)
@@ -1136,7 +1452,7 @@ def dados_vulnerabilidade(df: pd.DataFrame, diag, situacao: dict) -> dict:
     sigla = diag.sigla_uf or (str(diag.focos["SIGLA_UF"].iloc[0]) if len(diag.focos) else None)
     try:
         localidades = localidades_do_municipio(sigla, diag.municipio)
-    except BaseLocalidadesAusente as erro:
+    except (BaseLocalidadesAusente, ValueError) as erro:     # base ausente ou com coluna faltando
         return {"erro": ("info", str(erro))}
     if localidades.empty:
         return {"erro": ("info", "Nenhuma localidade do IBGE neste município.")}
@@ -1155,9 +1471,7 @@ def dados_vulnerabilidade(df: pd.DataFrame, diag, situacao: dict) -> dict:
         else:
             carregando = True
     ultimo = pd.Timestamp(situacao["ultimo_dia"] or diag.fim_dados)
-    x0, y0, x1, y1 = diag.poligono.bounds
-    m = MARGEM_BUSCA_GRAUS
-    perto = df[df["lon"].between(x0 - m, x1 + m) & df["lat"].between(y0 - m, y1 + m)]
+    perto = df[no_retangulo(df, retangulo_de_busca(diag.poligono))]
     datas = pd.to_datetime(perto["data"])
     recentes = perto[(datas > ultimo - pd.Timedelta(days=7)) & (datas <= ultimo + pd.Timedelta(days=1))]
     marca = (chave, diag.ano_inicio, diag.ano_fim, ultimo, ao_vivo["buscado_em"] if ao_vivo else None)
@@ -1197,8 +1511,8 @@ def secao_vulnerabilidade(df: pd.DataFrame, diag, situacao: dict, dashboard: boo
         st.warning(f"Não foi possível buscar os dados ao vivo: {dados['falha']}")
     c1, c2 = st.columns([1.3, 3])
     if config.DADOS_AO_VIVO and not dashboard:
-        c1.button("🔄 Buscar de novo agora", key="vul_buscar", width="stretch",
-                  on_click=_buscar_ao_vivo, args=(chave, diag.poligono, localidades),
+        c1.button(":material/refresh: Buscar de novo agora", key="vul_buscar", width="stretch",
+                  on_click=_buscar_de_novo,
                   help="Painel do Fogo (eventos ativos e em observação) e Open-Meteo (vento e PM2,5 das próximas "
                        "24 h). A primeira busca é feita sozinha quando a página abre; este botão busca de novo.")
     if dashboard:
@@ -1217,8 +1531,6 @@ def secao_vulnerabilidade(df: pd.DataFrame, diag, situacao: dict, dashboard: boo
                    "Busque os dados ao vivo para incluir os eventos de fogo, os cones de vento e a fumaça prevista.")
     analise, recentes, ultimo = dados["analise"], dados["recentes"], dados["ultimo"]
     sigla = dados["sigla"]
-    x0, y0, x1, y1 = diag.poligono.bounds
-    m = MARGEM_BUSCA_GRAUS
     for aviso in analise.avisos:
         st.caption(f"⚠️ {aviso}")
 
@@ -1230,17 +1542,15 @@ def secao_vulnerabilidade(df: pd.DataFrame, diag, situacao: dict, dashboard: boo
               ("Eventos de fogo", fmt_inteiro(len(ev)) if ao_vivo else "—",
                f"{int((ev['status'] == 'Ativo').sum())} ativos" if ao_vivo and len(ev) else "busque os dados ao vivo")]
     if not dashboard:
-        st.markdown('<div class="fichas">' + "".join(
-            f'<div class="ficha"><div class="rotulo">{escape(r)}</div><div class="numero">{escape(v)}</div>'
-            f'<div class="nota">{escape(n)}</div></div>' for r, v, n in fichas) + "</div>", unsafe_allow_html=True)
+        st.markdown(fichas_html(fichas), unsafe_allow_html=True)
 
     vento = carregar_vento(config.BASES_DIR)
     if len(vento):
         vento = vento_na_hora(vento, pd.Timestamp.now(tz="UTC").tz_localize(None), sigla)
-        vento = vento[vento["lon"].between(x0 - m, x1 + m) & vento["lat"].between(y0 - m, y1 + m)]
+        vento = vento[no_retangulo(vento, retangulo_de_busca(diag.poligono))]
     cones = dissolver_cones(analise.cones)
     c_camadas, c_swir, c_exportar, c_centro = st.columns([1, 1.6, 1.3, 1])
-    with c_camadas.popover("🗂️ Camadas", width="stretch"):
+    with c_camadas.popover(":material/layers: Camadas", width="stretch"):
         camadas = {}
         for nome, (rotulo, ligada, opacidade) in CAMADAS_VULNERABILIDADE.items():
             a, b = st.columns([1.3, 1])
@@ -1250,12 +1560,12 @@ def secao_vulnerabilidade(df: pd.DataFrame, diag, situacao: dict, dashboard: boo
     swir = config.FUNDO_SATELITE and config.DADOS_AO_VIVO and c_swir.toggle(
         "Sentinel-2 em realce de fogo (SWIR)", key="vul_swir")
     c_exportar.download_button(
-        "⬇️ Cones em GeoJSON", geojson_dos_cones(cones), on_click="ignore", width="stretch", disabled=not cones,
+        ":material/download: Cones em GeoJSON", geojson_dos_cones(cones), on_click="ignore", width="stretch", disabled=not cones,
         file_name=f"cones_fogo_fumaca_{nome_arquivo(diag.municipio)}_{analise.momento:%Y%m%d_%H%M}.geojson",
         mime="application/geo+json", help="Avanço do fogo (24 h) e fumaça (6 h), dissolvidos pelo número de "
                                           "eventos sobrepostos (1, 2, 3 ou mais).")
     alvo = st.session_state.get("alvo_mapa")
-    if alvo and c_centro.button("↺ Ver o município", width="stretch", key="vul_centro"):
+    if alvo and c_centro.button(":material/my_location: Ver o município", width="stretch", key="vul_centro"):
         st.session_state.pop("alvo_mapa", None)
         alvo = None
     datas = pd.to_datetime(recentes["data"]).dt.normalize()
@@ -1294,7 +1604,7 @@ def secao_vulnerabilidade(df: pd.DataFrame, diag, situacao: dict, dashboard: boo
     tabela_que_aponta_no_mapa(
         tabela_loc, "vul_localidades",
         {("Localidade", str(n)): (float(x), float(y)) for n, x, y in zip(loc["nome"], loc["lon"], loc["lat"])},
-        height=320 if dashboard else 420, column_config={
+        height="stretch" if dashboard else 420, column_config={      # dashboard: até o fim da coluna
         "Anos com foco a 5 km": st.column_config.NumberColumn(format="%d%%"),
         "Foco 24 h (km)": st.column_config.NumberColumn(format="%.1f"),
         "Foco 7 dias (km)": st.column_config.NumberColumn(format="%.1f")})
@@ -1358,8 +1668,10 @@ def secao_nowcast(diag, n):
         with st.spinner("Desenhando o mapa dos focos recentes..."):
             figura = mapa_recentes(recentes, diag.poligono, diag.municipio, ultimo, dias,
                                    getattr(diag, "areas", None))
-            guardados[dias] = png(figura, dpi=110)
-            plt.close(figura)
+            try:
+                guardados[dias] = png(figura, dpi=110)
+            finally:
+                fechar_figuras({"recentes": figura})
     st.image(guardados[dias], width="stretch")
     with st.expander(f"Lista dos {fmt_inteiro(len(recentes))} focos"):
         tabela(recentes.assign(data=[d.strftime("%d/%m/%Y") for d in recentes["data"]])
@@ -1375,8 +1687,9 @@ COR_TABELA_MAXIMO = "background-color: #B23A1E; color: white; font-weight: bold"
 COR_LINHA_RESUMO = {"Mínimo": "background-color: #FBC02D; font-weight: bold",
                     "Média": "background-color: #FB8C00; font-weight: bold",
                     "Máximo": "background-color: #B23A1E; color: white; font-weight: bold"}
-ABAS_COMPARATIVOS = {"Comparativo mensal": "mensal", "Comparativo semanal": "semanal",
+ABAS_COMPARATIVOS = {"Comparativo semanal": "semanal", "Comparativo mensal": "mensal",
                      "Comparativo 1º semestre": "semestre1", "Comparativo 2º semestre": "semestre2"}
+ABA_ACUMULADO = "Acumulado anual"          # o acumulado mês a mês do ano (antes "Acumulado mensal", 29/11/2026)
 
 
 def chave_analise(p: dict) -> tuple:
@@ -1426,17 +1739,19 @@ def controles_estatisticas(ano_inicio: int, ano_fim: int, prefixo: str) -> Param
 
 @st.fragment
 def secao_estatisticas(focos: pd.DataFrame, nome: str, ano_inicio: int, ano_fim: int, chave: tuple | None = None,
-                       prefixo: str = "est_", compacto: bool = False):
+                       prefixo: str = "est_", compacto: bool = False, semestres: bool = True):
     """Estatísticas no modelo do Programa Queimadas/INPE; os controles só refazem esta seção.
 
     ``chave`` = análise do diagnóstico (oferece aplicar os parâmetros ao relatório); None no Panorama.
     ``compacto`` = dashboard: controles num botão, abre no acumulado, tabela mês a mês com altura fixa (rola nos
     dois sentidos; o botão de tela cheia da tabela mostra a planilha inteira).
+    ``semestres`` = False no Panorama do estado (pedido de 29/11/2026): os semestres se veem no comparativo
+    semanal em sequência.
     """
     if compacto:
         c_titulo, c_parametros = st.columns([3, 1], vertical_alignment="bottom")
         c_titulo.markdown("#### 📊 Estatísticas (modelo INPE)")
-        with c_parametros.popover("⚙️ Parâmetros", width="stretch"):
+        with c_parametros.popover(":material/tune: Parâmetros", width="stretch"):
             parametros = controles_estatisticas(ano_inicio, ano_fim, prefixo)
     else:
         st.markdown("### 📊 Estatísticas de Focos Ativos (modelo Programa Queimadas/INPE)")
@@ -1447,23 +1762,31 @@ def secao_estatisticas(focos: pd.DataFrame, nome: str, ano_inicio: int, ano_fim:
         for nota in notas(est):
             st.caption(nota)
 
-    abas = st.tabs(["Mês a mês", "Dia a dia", *ABAS_COMPARATIVOS, "Acumulado mensal"],
-                   default="Acumulado mensal" if compacto else None)
+    comparativos = {n: u for n, u in ABAS_COMPARATIVOS.items() if semestres or not u.startswith("semestre")}
+    abas = st.container(key=f"medir_{prefixo}abas").tabs(
+        ["Mês a mês", "Dia a dia", *comparativos, ABA_ACUMULADO], default=ABA_ACUMULADO if compacto else None)
     with abas[0]:
         st.markdown(f"**Total de focos detectados em cada mês ({ano_inicio}–{ano_fim})**")
-        st.dataframe(estilo_inpe(tabela_mensal_exibicao(est), [str(a) for a in est.anos_estatistica],
-                                 str(est.ano_referencia)),
-                     width="stretch", height=340 if compacto else min(40 + 35 * (len(est.mensal) + 3), 900))
+        # tela cheia: a tabela inteira cabe na tela (pedido de 28/11/2026)
+        st.container(key=f"tabela_ajustada_{prefixo}mensal").dataframe(
+            estilo_inpe(tabela_mensal_exibicao(est), [str(a) for a in est.anos_estatistica], str(est.ano_referencia)),
+            width="stretch", height=340 if compacto else min(40 + 35 * (len(est.mensal) + 3), 900), placeholder="-")
     with abas[1]:
         st.markdown(f"**Total de focos detectados dia a dia — {MESES_TABELA[est.parametros.mes_diario - 1]}**")
-        st.dataframe(estilo_inpe(tabela_diaria_exibicao(est), []), width="stretch")
+        st.dataframe(estilo_inpe(tabela_diaria_exibicao(est), []), width="stretch", placeholder="-")
         st.caption("Não é recomendada a comparação dos valores diários, apenas dos totais mensais.")
-    for aba, unidade in zip(abas[2:6], ABAS_COMPARATIVOS.values()):
+    for aba, unidade in zip(abas[2:-1], comparativos.values()):
         with aba:
+            if unidade == "semanal":
+                # largura da caixa medida no navegador: o gráfico com a linha do tempo não estica sozinho
+                medida = largura_medida(f"{prefixo}abas")
+                comparativo_semanal_em_sequencia(
+                    est, prefixo, largura=max(300, medida - 90) if medida else (470 if compacto else 1050))
+                continue
             st.altair_chart(interativo_comparativo(est, unidade), width="stretch")
             with st.expander("Ver tabela"):
                 tabela(tabela_comparativo_exibicao(est, unidade))
-    with abas[6]:
+    with abas[-1]:
         st.altair_chart(interativo_acumulado(est), width="stretch")
         if not est.anos_intensidade:
             st.caption("Sem anos completos antes do ano de referência para indicar o mais e o menos intenso.")
@@ -1482,9 +1805,28 @@ def secao_estatisticas(focos: pd.DataFrame, nome: str, ano_inicio: int, ano_fim:
         st.caption("✅ O relatório PDF e o pacote usam estes parâmetros.")
     else:
         st.info("O relatório PDF e o pacote ainda usam os parâmetros anteriores.", icon="ℹ️")
-        if st.button("📄 Usar estes parâmetros no relatório (PDF e pacote)", key="est_aplicar"):
+        if st.button(":material/check: Usar estes parâmetros no relatório (PDF e pacote)", key="est_aplicar"):
             st.session_state["parametros_relatorio"] = (chave, parametros)
             st.rerun()
+
+
+def comparativo_semanal_em_sequencia(est, prefixo: str, largura: int):
+    """Semanas com data e faixas dos meses; a linha do tempo embaixo leva aos meses e anos anteriores (pedido de
+    28/11/2026). O PDF continua com o comparativo semanal do ano de referência."""
+    semanas = semanas_em_sequencia(est)
+    if semanas.empty:
+        st.caption("Sem semanas com dados no período.")
+        return
+    janela = st.segmented_control("Semanas mostradas ao abrir", list(JANELAS_SEMANAS), default="13 semanas",
+                                  key=f"{prefixo}janela_semanas", label_visibility="collapsed")
+    st.caption(f"Até a última semana de {est.ano_referencia} (ano de referência). Arraste a seleção da linha do "
+               "tempo, embaixo, para ver semanas anteriores ou estique-a para outro intervalo.")
+    st.altair_chart(interativo_semanal_em_sequencia(est, semanas, JANELAS_SEMANAS[janela or "13 semanas"],
+                                                    largura), width="content")
+    with st.expander("Ver tabela"):
+        st.dataframe(tabela_semanas_exibicao(semanas).style.format(
+            lambda v: "-" if pd.isna(v) else fmt_numero(v), subset=["Focos", "Mínimo", "Média", "Máximo"]),
+            width="stretch", height=380, hide_index=True)
 
 
 # ------------------------------------------------------------------ Páginas
@@ -1501,16 +1843,16 @@ def mapa_do_estado(estado: str):
         cen = cenario_em_cache(caminho, estado, TODAS, situacao["ultimo_dia"], provisorios)
         rec = recorrencia_do_cenario(caminho, caminho_estado, estado, TODAS, situacao["ultimo_dia"], provisorios)
     st.markdown(f"### 🗺️ {estado}: focos de {cen.inicio_semana:%d/%m} a {cen.dia:%d/%m/%Y}")
-    mostrar_mapa_interativo("mapa_abertura", cen.nowcast.recentes(DIAS_SEMANA),
-                            limite_da_regiao(caminho_estado, cen.sigla_uf, None), estado, rec)
+    with st.container(key="mapa_tela_toda"):     # o mapa vai até o fim da tela, em qualquer tamanho (29/11/2026)
+        mostrar_mapa_interativo("mapa_abertura", cen.nowcast.recentes(DIAS_SEMANA),
+                                limite_da_regiao(caminho_estado, cen.sigla_uf, None), estado, rec)
 
 
 def pagina_diagnostico():
     df = base_focos(str(config.caminho_focos()))
     if df.empty:
         render_header()
-        st.error(f"Nenhum dado de foco encontrado: a base {config.caminho_focos()} não existe. "
-                 "Veja a página 🗂️ Bases de dados.")
+        aviso_base_ausente()
         return
     p = parametros_analise(df)
     if p is None:
@@ -1526,7 +1868,7 @@ def pagina_diagnostico():
             mapa_do_estado(p.get("estado") or "Pará")
             return
     else:
-        render_header(f"{p['tipo']}: {p['nome']}")
+        render_header(f"{p['tipo']}: {p['nome'] or ''}")
     if p["processar"]:
         st.session_state["analise"] = chave_analise(p)
         st.session_state["baixar_agora"] = p["download_automatico"]
@@ -1534,8 +1876,8 @@ def pagina_diagnostico():
         for chave in [c for c in st.session_state if str(c).startswith("est_")]:
             del st.session_state[chave]          # controles das estatísticas voltam ao padrão
     if st.session_state.get("analise") != chave_analise(p):
-        st.info("👈 Defina o território e o período no painel à esquerda e clique em "
-                "**Processar Diagnóstico Completo** — ou clique num município do mapa.")
+        st.info("👈 Escolha o território no painel à esquerda — o diagnóstico é processado sozinho — ou clique "
+                "num município do mapa.")
         mapa_do_estado(p.get("estado") or "Pará")
     else:
         mostrar_territorio(df, p)
@@ -1632,9 +1974,10 @@ def figuras_panorama(caminho: str, caminho_estado, estado: str, ano_inicio: int,
     est = estatisticas_territorio(pan.focos, pan.nome, ano_inicio, ano_fim, cobertura(caminho))
     figuras = {"mapa": mapa_dispersao(focos_ano, limite, pan.nome, ano_fim, numero=""),
                "sazonalidade": grafico_sazonalidade(est)}
-    imagens = {chave: png(figura, dpi=110) for chave, figura in figuras.items()}
-    fechar_figuras(figuras)
-    return imagens
+    try:
+        return {chave: png(figura, dpi=110) for chave, figura in figuras.items()}
+    finally:
+        fechar_figuras(figuras)
 
 
 # ------------------------------------------------------------ Mapa interativo
@@ -1727,14 +2070,8 @@ def secao_cenario_estado(caminho: str, caminho_estado, estado: str, regiao: str,
                         f'{cen.ultimo_dia_base:%d/%m/%Y}, do satélite de referência AQUA-Tarde (AQUA_M-T)</div>'
                         f'{paragrafos}</div>', unsafe_allow_html=True)
         with c_numeros:
-            fichas = []
-            for rotulo, valor in indicadores_cenario(cen):
-                numero, _, nota = valor.partition(" (")
-                nota = nota.rstrip(")")
-                fichas.append(f'<div class="ficha"><div class="rotulo">{escape(rotulo)}</div>'
-                              f'<div class="numero">{escape(numero)}</div>'
-                              f'<div class="nota">{escape(nota) if nota else "&nbsp;"}</div></div>')
-            st.markdown(f'<div class="fichas">{"".join(fichas)}</div>', unsafe_allow_html=True)
+            st.markdown(fichas_html([(rotulo, *separar_nota(valor)) for rotulo, valor in indicadores_cenario(cen)]),
+                        unsafe_allow_html=True)
             st.caption("Médias = mesmos dias nos anos anteriores que a base cobre por inteiro.")
 
         c1, c2 = st.columns([1.1, 1])
@@ -1762,8 +2099,8 @@ def secao_cenario_estado(caminho: str, caminho_estado, estado: str, regiao: str,
             mostrar_anomalias(anomalias_cenario_png(caminho, caminho_estado, estado, regiao, situacao["ultimo_dia"],
                                                     provisorios), cen.nome)
 
-    with st.sidebar.container():
-        downloads_cenario(caminho, caminho_estado, estado, regiao, cen, atual, ano_inicio, ano_fim, situacao)
+    downloads_do_cenario_no_rodape(caminho, caminho_estado, estado, regiao, cen, atual, ano_inicio, ano_fim,
+                                   situacao)
 
 
 def downloads_cenario(caminho: str, caminho_estado, estado: str, regiao: str, cen, atual, ano_inicio: int,
@@ -1772,7 +2109,7 @@ def downloads_cenario(caminho: str, caminho_estado, estado: str, regiao: str, ce
     st.markdown("**📄 Relatório do cenário (PDF)**")
     st.caption(f"Inclui no fim as estatísticas de focos ativos de {ano_inicio}–{ano_fim} (período do filtro).")
     chave = (estado, regiao, cen.dia, situacao["ultimo_dia"], len(cen.focos_semana), ano_inicio, ano_fim)
-    if st.button("📄 Gerar relatório e pacote", key="cenario_gerar", width="stretch"):
+    if st.button(":material/description: Gerar relatório e pacote", key="cenario_gerar", width="stretch"):
         with st.spinner("Gerando o relatório e o pacote do cenário..."):
             limite = limite_da_regiao(caminho_estado, cen.sigla_uf, cen.regiao)
             pan = panorama_em_cache(caminho, estado, ano_inicio, ano_fim, regiao)
@@ -1790,9 +2127,9 @@ def downloads_cenario(caminho: str, caminho_estado, estado: str, regiao: str, ce
                                                *pacote_cenario(cen, pdf, nome_pdf, pngs, atual.acima_no_mes, geo))
     guardado = st.session_state.get("cenario_pdf")
     if guardado and guardado[0] == chave:
-        st.download_button("⬇️ Baixar relatório do cenário (PDF)", guardado[1], file_name=guardado[2],
-                           mime="application/pdf", type="primary", on_click="ignore", key="cenario_baixar")
-        st.download_button("📦 Baixar pacote completo do cenário (.zip)", guardado[3], file_name=guardado[4],
+        st.download_button(":material/download: Baixar relatório do cenário (PDF)", guardado[1], file_name=guardado[2],
+                           mime="application/pdf", on_click="ignore", key="cenario_baixar")
+        st.download_button(":material/folder_zip: Baixar pacote completo do cenário (.zip)", guardado[3], file_name=guardado[4],
                            mime="application/zip", on_click="ignore", key="cenario_baixar_zip")
     exportar_focos_geojson(caminho, estado, regiao, cen)
 
@@ -1803,10 +2140,11 @@ def _copiar(origem: str, destino: str):
 
 def panorama_dashboard(caminho: str, estados: dict, anos: list[int]):
     """Panorama do estado num painel só, para TV (pedido de 27/11/2026), no mesmo modelo do diagnóstico de
-    município. Esquerda: título (estado e região são caixas de seleção), focos por semana no último trimestre,
-    sazonalidade do estado, estatísticas (interativas) e downloads. Direita: indicadores do cenário, mapa
-    interativo, municípios da última semana (dois cliques = diagnóstico) com o mapa de anomalia (⇄), e os
-    municípios acima da máxima com a sazonalidade de cada um (um clique troca)."""
+    município. Esquerda: título (estado e região são caixas de seleção), municípios acima da máxima (a
+    sazonalidade de um deles; a tabela num botão), sazonalidade do estado e estatísticas (interativas, com o
+    comparativo semanal que rola para os meses e anos anteriores). Direita: indicadores do cenário, mapa
+    interativo e municípios da última semana (dois cliques = diagnóstico) com o mapa de anomalia (⇄). Downloads
+    num botão do painel esquerdo (pedido de 28/11/2026)."""
     ss = st.session_state
     nomes = list(estados)
     if ss.get("pan_estado") not in estados:
@@ -1827,7 +2165,7 @@ def panorama_dashboard(caminho: str, estados: dict, anos: list[int]):
                               format_func=lambda r: "Estado inteiro" if r == TODAS else r,
                               on_change=_copiar, args=("pan_regiao_tv", "pan_regiao"))
         c_legenda, c_periodo = st.columns([2, 1], vertical_alignment="center")
-        with c_periodo.popover("📅 Período", width="stretch"):
+        with c_periodo.popover(":material/calendar_month: Período", width="stretch"):
             ano_inicio, ano_fim = st.slider("Período", min_value=anos[0], max_value=anos[-1],
                                             value=(anos[0], anos[-1]), step=1, key="pan_anos")
         c_legenda.caption(f"{ano_inicio}–{ano_fim} · dados até {situacao['ultimo_dia']:%d/%m/%Y}"
@@ -1846,23 +2184,24 @@ def panorama_dashboard(caminho: str, estados: dict, anos: list[int]):
         indicadores = indicadores_cenario(cen)
         for linha in range(0, len(indicadores), 3):
             for coluna, (rotulo, valor) in zip(st.columns(3), indicadores[linha:linha + 3]):
-                numero, _, nota = valor.partition(" (")
-                coluna.metric(rotulo, numero, help=nota.rstrip(")") or None)
+                numero, nota = separar_nota(valor)
+                coluna.metric(rotulo, numero, help=nota or None)
         limite = limite_da_regiao(caminho_estado, cen.sigla_uf, cen.regiao)
         rec = recorrencia_do_cenario(caminho, caminho_estado, estado, regiao, situacao["ultimo_dia"], provisorios)
         mostrar_mapa_interativo("mapa_panorama", cen.nowcast.recentes(DIAS_SEMANA), limite, estado, rec)
     with esquerda:
-        with st.container(border=True):
-            st.altair_chart(interativo_nowcast_semanal(cen.nowcast), width="stretch")
+        # sazonalidade do estado acima da dos municípios acima da máxima (pedido de 29/11/2026)
         with st.spinner("Desenhando a sazonalidade..."):
             imagens = figuras_panorama(caminho, caminho_estado, estado, ano_inicio, ano_fim, regiao)
         with st.container(border=True):
             st.image(imagens["sazonalidade"], width="stretch")
+        with st.container(border=True, key="dash_acima_estado"):
+            municipios_acima_da_maxima(caminho, cen, atual, ano_inicio, estado, compacto=True)
     with direita:
         c_tabela, c_anomalia = st.columns([1.15, 1])
         with c_tabela:
             st.markdown(f"**Municípios com focos na última semana** — dois cliques abrem o diagnóstico")
-            tabela(cen.municipios, chave="cen_municipios", estado=estado, height=430)
+            tabela(cen.municipios, chave="cen_municipios", estado=estado, height="stretch")   # até o fim da coluna
         with c_anomalia:
             with st.spinner("Calculando as anomalias do mês..."):
                 anomalias = anomalias_cenario_png(caminho, caminho_estado, estado, regiao, situacao["ultimo_dia"],
@@ -1870,24 +2209,34 @@ def panorama_dashboard(caminho: str, estados: dict, anos: list[int]):
             cartao_de_mapa("anomalia_estado", [(f"Anomalia do mês — {n}", anomalias.get(t)) for t, n in
                                                (("quantidade", "quantidade"), ("localizacao", "localização"),
                                                 ("combinada", "combinada"))], cache=None,
-                           vazio="Anomalias indisponíveis: são precisos pelo menos 3 anos completos de referência.")
-        municipios_acima_da_maxima(caminho, cen, atual, ano_inicio, estado, lado_a_lado=True)
+                           vazio=AVISO_SEM_ANOMALIAS)
     with esquerda:
         with st.container(border=True):
             pan = panorama_em_cache(caminho, estado, ano_inicio, ano_fim, regiao)
-            secao_estatisticas(pan.focos, pan.nome, ano_inicio, ano_fim, prefixo="pan_est_", compacto=True)
-        with st.container(border=True, key="dash_downloads_estado"):
-            downloads_cenario(caminho, caminho_estado, estado, regiao, cen, atual, ano_inicio, ano_fim, situacao)
+            secao_estatisticas(pan.focos, pan.nome, ano_inicio, ano_fim, prefixo="pan_est_", compacto=True,
+                               semestres=False)
+    # downloads num botão do rodapé do painel esquerdo, acima do ⋯ (pedidos de 28/11/2026), aberto ou recolhido
+    downloads_do_cenario_no_rodape(caminho, caminho_estado, estado, regiao, cen, atual, ano_inicio, ano_fim,
+                                   situacao)
 
 
-def municipios_acima_da_maxima(caminho: str, cen, atual, ano_inicio: int, estado: str, lado_a_lado: bool = False):
-    """Municípios com mais focos no mês (até o dia) do que em qualquer ano anterior nas mesmas datas."""
+def municipios_acima_da_maxima(caminho: str, cen, atual, ano_inicio: int, estado: str, lado_a_lado: bool = False,
+                               compacto: bool = False):
+    """Municípios com mais focos no mês (até o dia) do que em qualquer ano anterior nas mesmas datas.
+
+    ``compacto`` (dashboard do estado, pedido de 28/11/2026): só a sazonalidade do município escolhido; a tabela
+    fica num botão, como os parâmetros das estatísticas."""
     acima = atual.acima_no_mes
     if acima is None or atual.anos_recorde is None:
         return
     mes = MESES_EXTENSO[cen.dia.month - 1]
-    st.markdown(f"#### 🔺 Municípios acima da máxima histórica em {mes} (1º a {cen.dia:%d/%m} × "
-                f"{atual.anos_recorde[0]}–{atual.anos_recorde[1]})")
+    titulo = (f"🔺 Municípios acima da máxima histórica em {mes} (1º a {cen.dia:%d/%m} × "
+              f"{atual.anos_recorde[0]}–{atual.anos_recorde[1]})")
+    if compacto:
+        c_titulo, c_tabela = st.columns([3, 1], vertical_alignment="bottom")
+        c_titulo.markdown(f"##### {titulo}")
+    else:
+        st.markdown(f"#### {titulo}")
     if acima.empty:
         st.caption("Nenhum município ultrapassou a máxima histórica das mesmas datas.")
         return
@@ -1899,30 +2248,36 @@ def municipios_acima_da_maxima(caminho: str, cen, atual, ano_inicio: int, estado
         if celulas and 0 <= celulas[0][0] < len(nomes):
             st.session_state["pan_acima_mun"] = nomes[celulas[0][0]]
 
-    c_tabela, c_grafico = st.columns([1, 1.1]) if lado_a_lado else (st.container(), st.container())
+    if compacto:
+        c_tabela = c_tabela.popover(f":material/table_chart: Tabela ({len(nomes)})", width="stretch")
+        c_grafico = st.container()
+    else:
+        c_tabela, c_grafico = st.columns([1, 1.1]) if lado_a_lado else (st.container(), st.container())
     with c_tabela:
         tabela(acima, chave="acima", estado=estado, key="pan_acima_tabela", on_select=ao_clicar,
-               selection_mode="single-cell", height=330 if lado_a_lado else "auto",
+               selection_mode="single-cell", height=330 if lado_a_lado or compacto else "auto",
                column_config={"Ano da máxima": st.column_config.NumberColumn(format="%d"),
                               "Vezes a máxima": st.column_config.NumberColumn(format="%.1f ×")})
     if st.session_state.get("pan_acima_mun") not in nomes:
         st.session_state.pop("pan_acima_mun", None)
     with c_grafico:
         escolhido = st.selectbox("Sazonalidade do município", nomes, key="pan_acima_mun",
+                                 label_visibility="collapsed" if compacto else "visible",
                                  help="Um clique num município da tabela também troca. No PDF e no pacote do "
                                       "cenário vai a sazonalidade de todos.")
         est = estatisticas_dos_municipios(atual.focos, [escolhido], ano_inicio, cen.dia.year, cobertura(caminho))
         figura = grafico_sazonalidade(est[escolhido])
-        mostrar_figura(figura, st if lado_a_lado else st.columns([3, 1])[0])
-        plt.close(figura)
+        try:
+            mostrar_figura(figura, st if lado_a_lado or compacto else st.columns([3, 1])[0])
+        finally:
+            fechar_figuras({"sazonalidade": figura})
 
 
 def mostrar_anomalias(figuras: dict, nome: str, cache: dict | None = None):
     """Os três mapas de anomalia em abas (os mesmos do PDF), com a nota de como ler."""
     st.markdown(f"### 🌡️ Anomalias de focos de calor — {nome}")
     if not any(f is not None for f in figuras.values()):
-        st.info("Anomalias indisponíveis: são precisos pelo menos 3 anos completos de referência no período "
-                "(e o limite do território).")
+        st.info(f"{AVISO_SEM_ANOMALIAS[:-1]} (e o limite do território).")
         return
     abas = st.tabs(["Quantidade", "Localização", "Combinada"])
     for aba, figura in zip(abas, figuras.values()):
@@ -1944,10 +2299,11 @@ def anomalias_cenario_png(caminho: str, caminho_estado, estado: str, regiao: str
     limite = limite_da_regiao(caminho_estado, cen.sigla_uf, cen.regiao)
     figuras = figuras_anomalias(anomalias_do_cenario(cen, limite, focos_do_recorte(base_focos(caminho), estado,
                                                                                     regiao)[0]), limite, cen.nome)
-    imagens = {tipo: png(figuras[f"anomalia_{tipo}"], dpi=110) if f"anomalia_{tipo}" in figuras else None
-               for tipo in TIPOS_ANOMALIA}
-    fechar_figuras(figuras)
-    return imagens
+    try:
+        return {tipo: png(figuras[f"anomalia_{tipo}"], dpi=110) if f"anomalia_{tipo}" in figuras else None
+                for tipo in TIPOS_ANOMALIA}
+    finally:
+        fechar_figuras(figuras)
 
 
 def exportar_focos_geojson(caminho: str, estado: str, regiao: str, cen):
@@ -1963,7 +2319,7 @@ def exportar_focos_geojson(caminho: str, estado: str, regiao: str, cen):
         st.warning("A data inicial é depois da final.")
         return
     chave = (estado, regiao, inicio, fim, cen.ultimo_dia_base)
-    if st.button("⬇️ Baixar pontos de focos de calor", key="geo_gerar"):
+    if st.button(":material/download: Baixar pontos de focos de calor", key="geo_gerar"):
         with st.spinner("Selecionando os focos..."):
             focos = focos_no_intervalo(base_focos(caminho), estado, regiao, inicio, fim)
             if len(focos) > MAX_FOCOS_GEOJSON:
@@ -1980,9 +2336,9 @@ def exportar_focos_geojson(caminho: str, estado: str, regiao: str, cen):
             st.warning(f"{fmt_inteiro(guardado[2])} focos no intervalo: acima do limite de "
                        f"{fmt_inteiro(MAX_FOCOS_GEOJSON)} por arquivo. Diminua o intervalo ou escolha uma região.")
         else:
-            st.download_button(f"⬇️ Baixar {fmt_inteiro(guardado[2])} focos (GeoJSON)", guardado[1],
+            st.download_button(f":material/download: Baixar {fmt_inteiro(guardado[2])} focos (GeoJSON)", guardado[1],
                                file_name=f"Focos_{nome_arquivo(cen.nome)}_{inicio:%Y%m%d}_{fim:%Y%m%d}.geojson",
-                               mime="application/geo+json", type="primary", on_click="ignore", key="geo_baixar")
+                               mime="application/geo+json", on_click="ignore", key="geo_baixar")
 
 
 def pagina_panorama():
@@ -1994,14 +2350,9 @@ def pagina_panorama():
         st.markdown(CSS_DASHBOARD, unsafe_allow_html=True)
     else:
         render_header("PANORAMA DO ESTADO")
-    if not lateral_recolhida():
-        st.sidebar.button("📄 Visualização legado" if modo_dashboard() else "📺 Visualização dashboard",
-                          key="botao_modo", on_click=_alternar_modo, width="stretch",
-                          help="Panorama em painel único (para TV) ou na visualização de sempre, em abas.")
     estados = estados_disponiveis()
     if df.empty or not estados:
-        st.error(f"Nenhum dado de foco encontrado: a base {config.caminho_focos()} não existe. "
-                 "Veja a página 🗂️ Bases de dados.")
+        aviso_base_ausente()
         return
     anos = anos_disponiveis(df)
     nomes_estados = list(estados)
@@ -2074,10 +2425,11 @@ def pagina_panorama():
 
 
     with abas[4]:
-        secao_estatisticas(pan.focos, pan.nome, ano_inicio, ano_fim, prefixo="pan_est_")
+        secao_estatisticas(pan.focos, pan.nome, ano_inicio, ano_fim, prefixo="pan_est_", semestres=False)
 
 
 PAGINA_INICIAL = "🏠 Panorama do Estado"
+PAGINA_BASES = "🗂️ Bases de dados"            # aberta pelo botão dentro do ⋯ (pedido de 28/11/2026)
 PAGINAS = {
     "🏠 Panorama do Estado": pagina_panorama,
     "🔥 Diagnóstico": pagina_diagnostico,
@@ -2095,50 +2447,168 @@ def trilho_de_icones():
     """Painel esquerdo recolhido (dashboard): uma coluna de botões-ícone que funcionam como os do painel aberto."""
     st.markdown(CSS_LATERAL_RECOLHIDA, unsafe_allow_html=True)
     atual = st.session_state.get("navegacao", PAGINA_INICIAL)
-    st.markdown(f"<style>.st-key-icone_pagina_{list(PAGINAS).index(atual)} button {{ background: #E3EEEC; "
-                "border: 2px solid #0D6E7D; }</style>", unsafe_allow_html=True)
+    realcar_pagina_aberta("icone_pagina_", atual)
     with st.sidebar:
-        st.button("☰", key="botao_lateral", on_click=_alternar_lateral, help="Mostrar todo o painel esquerdo")
+        st.button("", key="botao_lateral", icon=ICONE_ABRIR_PAINEL, on_click=_alternar_lateral,
+                  help="Mostrar todo o painel esquerdo")
         st.divider()
         for i, pagina in enumerate(PAGINAS):
-            st.button(pagina.split(" ", 1)[0], key=f"icone_pagina_{i}", help=pagina.split(" ", 1)[1],
-                      on_click=_ir_para, args=(pagina,))
-        st.divider()
-        st.button("📄", key="botao_modo", on_click=_alternar_modo, help="Voltar à visualização legado (em abas)")
-        if atual == PAGINA_DIAGNOSTICO:
-            st.button("🚀", key="icone_processar", type="primary", on_click=_processar_pelo_icone,
-                      help="Processar o diagnóstico do município escolhido no título")
+            if pagina != PAGINA_BASES:              # Bases de dados fica no ⋯ (pedido de 28/11/2026)
+                st.button("", key=f"icone_pagina_{i}", icon=ICONES_PAGINAS[pagina], help=pagina.split(" ", 1)[1],
+                          on_click=_ir_para, args=(pagina,))
+
+
+# ---------------------------------------------------------------- versão hospedada (core/acesso.py, docs/11)
+
+def _hora_belem(epoch: float) -> str:
+    return pd.Timestamp(epoch, unit="s", tz="UTC").tz_convert("America/Belem").strftime("%H:%M")
+
+
+def _entrar_como_admin():
+    senha = st.session_state.pop("senha_admin", "")
+    if acesso.tentar_login(senha):
+        st.session_state["acesso_admin"] = True
+        st.query_params.pop("convite", None)
+    else:
+        st.session_state["login_falhou"] = True
+
+
+def _sair():
+    for chave in ("acesso_admin", "acesso_vence", "convite_atual"):
+        st.session_state.pop(chave, None)
+    st.query_params.pop("convite", None)
+
+
+def tela_de_entrada(encerrado: bool):
+    _, meio, _ = st.columns([1, 1.2, 1])
+    with meio:
+        if config.LOGO_APP.exists():
+            st.image(str(config.LOGO_APP), width=320)
+        st.markdown(f"### {config.APP_NOME} — acesso restrito")
+        if encerrado:
+            st.warning(f"O acesso de visitante terminou (vale {acesso.MINUTOS_VISITANTE} min a partir do QR code). "
+                       "Peça um novo QR code ao administrador.")
+        else:
+            st.info("Para entrar como visitante, leia o QR code mostrado pelo administrador.")
+        with st.expander("Administrador", expanded=not encerrado):
+            espera = acesso.bloqueio_restante()
+            if espera:
+                st.error(f"Muitas senhas erradas. Tente de novo em {int(espera // 60) + 1} min.")
+            else:
+                with st.form("form_admin", border=False):
+                    st.text_input("Senha", type="password", key="senha_admin")
+                    st.form_submit_button(":material/login: Entrar", on_click=_entrar_como_admin)
+                if st.session_state.pop("login_falhou", False):
+                    st.error("Senha incorreta.")
+
+
+def portao_de_acesso() -> bool:
+    """Na versão hospedada, True só para o administrador ou um visitante com convite válido; senão mostra a
+    tela de entrada. Fora dela (Windows, desenvolvimento), sempre True."""
+    if not acesso.ativo() or st.session_state.get("acesso_admin"):
+        return True
+    if convite := st.query_params.get("convite"):
+        if vence := acesso.validade_do_convite(convite):
+            st.session_state["acesso_vence"] = max(vence, st.session_state.get("acesso_vence", 0))
+    vence = st.session_state.get("acesso_vence")
+    if vence and vence > datetime.now().timestamp():
+        return True
+    tela_de_entrada(encerrado=bool(vence or convite))
+    return False
+
+
+@st.fragment(run_every=30)
+def vigiar_validade():
+    """Encerra a sessão do visitante quando os 30 min acabam, mesmo sem ninguém clicar."""
+    vence = st.session_state.get("acesso_vence")
+    if vence and vence <= datetime.now().timestamp():
+        st.rerun(scope="app")
+
+
+def _gerar_convite():
+    base = acesso.url_publica()
+    if not base:
+        url = str(st.context.url or "")
+        base = url.split("?")[0]
+    convite = acesso.gerar_convite()
+    st.session_state["convite_atual"] = (acesso.link_do_convite(base, convite),
+                                         acesso.validade_do_convite(convite))
+
+
+def controle_de_acesso():
+    """No rodapé do painel esquerdo: o administrador gera o QR code; o visitante vê até quando pode usar."""
+    if not acesso.ativo():
+        return
+    if st.session_state.get("acesso_admin"):
+        with st.popover(":material/qr_code: Convidar visitante" if not lateral_recolhida() else ":material/qr_code:",
+                        help=f"QR code de acesso por {acesso.MINUTOS_VISITANTE} min"):
+            st.button(f":material/qr_code: Gerar QR code ({acesso.MINUTOS_VISITANTE} min)", key="botao_convite",
+                      on_click=_gerar_convite)
+            if atual := st.session_state.get("convite_atual"):
+                link, vence = atual
+                if svg := acesso.qr_svg(link):
+                    st.markdown(f'<div style="text-align:center">{svg}</div>', unsafe_allow_html=True)
+                else:
+                    st.caption("QR code indisponível (falta a biblioteca segno): envie o link.")
+                st.caption(f"Vale até as {_hora_belem(vence)} (horário de Belém). Quem tiver o link entra até lá.")
+                st.code(link, language=None)
+            st.button(":material/logout: Sair", key="botao_sair", on_click=_sair)
+    elif vence := st.session_state.get("acesso_vence"):
+        st.caption(f"👤 Visitante — acesso até as {_hora_belem(vence)}")
+        vigiar_validade()
 
 
 def main():
+    if not portao_de_acesso():
+        return
     for chave in CHAVES_DO_PAINEL:
         if chave in st.session_state:
             st.session_state[chave] = st.session_state[chave]
+    ss = st.session_state
+    if ss.get("navegacao") not in PAGINAS:
+        ss["navegacao"] = PAGINA_INICIAL
+    st.session_state.pop("_no_rodape", None)
     recolhida = lateral_recolhida()
     if recolhida:
         trilho_de_icones()
-        pagina = st.session_state.get("navegacao", PAGINA_INICIAL)
     else:
-        if dashboard_ativo():
-            st.sidebar.button("« Recolher o painel", key="botao_lateral", on_click=_alternar_lateral,
-                              help="Deixar só os ícones")
-        pagina = st.sidebar.radio("Navegação", list(PAGINAS), label_visibility="collapsed", key="navegacao")
+        # a seta alterna entre só os ícones e o painel inteiro, em todas as páginas (pedidos de 28/11/2026)
+        st.markdown(CSS_PAINEL_ABERTO, unsafe_allow_html=True)
+        st.sidebar.button("", key="botao_lateral", icon=ICONE_RECOLHER_PAINEL, on_click=_alternar_lateral,
+                          help="Deixar só os ícones")
+        # páginas em botões no padrão dos outros (pedido de 28/11/2026); a aberta fica realçada
+        for i, pagina in enumerate(PAGINAS):
+            if pagina == PAGINA_BASES:
+                continue
+            st.sidebar.button(pagina.split(" ", 1)[1], key=f"menu_pagina_{i}", icon=ICONES_PAGINAS[pagina],
+                              on_click=_ir_para, args=(pagina,), width="stretch")
+        realcar_pagina_aberta("menu_pagina_", ss["navegacao"])
         st.sidebar.divider()
+    pagina = ss["navegacao"]
     PAGINAS[pagina]()
     acompanhar_estado_do_vento()
     if aviso := st.session_state.pop("aviso_mapa", None):
         st.toast(aviso, icon="⚠️")
     # sempre no rodapé do painel esquerdo (o CSS empurra este bloco para baixo)
     with st.sidebar, st.container(key="rodape_lateral"):
+        if desenhar := st.session_state.pop("_no_rodape", None):
+            with st.container(key="vaga_download"):
+                desenhar()
+        # dashboard ⇄ legado no rodapé, abaixo do download e acima do ⋯ (pedido de 29/11/2026)
+        botao_de_visualizacao("Painel único (para TV) ou a visualização de sempre, em abas",
+                              icone_so=lateral_recolhida())
+        controle_de_acesso()
         ouvinte_duplo_clique()
         if config.caminho_focos().exists():
             painel_atualizacao(recarregar_ao_mudar=PAGINAS[pagina] is not pagina_diagnostico,
                                compacto=lateral_recolhida())
         elif recolhida:
-            with st.popover("⋯", help="Sobre o sistema"):
+            with st.popover("", icon=":material/more_horiz:", help="Sobre o sistema"):
+                botao_bases_de_dados()
                 conteudo_sobre()
         else:
             with st.expander("⋯  Sobre o sistema"):
+                botao_bases_de_dados()
                 conteudo_sobre()
     render_footer()
 

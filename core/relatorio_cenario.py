@@ -8,12 +8,10 @@ analisados (por dia e área protegida, por região, por município), a recorrên
 municípios, áreas protegidas e, no fim, as estatísticas de focos ativos (modelo INPE) do período.
 """
 
-import io
 from datetime import datetime
 from xml.sax.saxutils import escape
 
-from reportlab.lib.pagesizes import A4
-from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer
+from reportlab.platypus import KeepTogether, Paragraph, Spacer
 
 from core.cenario import MESES_EXTENSO, DIAS_SEMANA, CenarioAtual, recorrencia_do_mes, texto_do_cenario
 from core.config import APP_NOME, APP_VERSAO, EMAIL_SALA_MONITORAMENTO, TELEFONE_PLANTAO
@@ -25,11 +23,11 @@ from core.graficos_estatisticas import (
 from core.mapas import MESES_NOME, mapa_anomalia, mapa_localizacao, mapa_recentes, mapa_recorrencia_mes
 from core.anomalias import PERIODO_RELATORIO, TAMANHO_GRADE_ANOMALIA_ESTADO, calcular_anomalias
 from core.grade import grade_do_territorio
-from core.produto import fechar_figuras, figuras_anomalias, png
+from core.produto import fechar_figuras, figuras_anomalias, json_metadados, montar_zip, png
 from core.territorios import caminho_do_estado, geometria_municipio, municipios_simplificados
 from core.relatorio_pdf import (
-    LARGURA_UTIL, MARGEM, CanvasNumerado, _tabela_indicadores, anomalias_pdf, cabecalho_pdf, estatisticas_pdf,
-    estilos_pdf, imagem_figura, tabela_pdf,
+    LARGURA_UTIL, _tabela_indicadores, anomalias_pdf, cabecalho_pdf, estatisticas_pdf, estilos_pdf, imagem_figura,
+    montar_pdf, tabela_pdf,
 )
 from core.texto import fmt_inteiro, fmt_numero, fmt_percentual, nome_arquivo
 
@@ -127,7 +125,6 @@ def pacote_cenario(cen: CenarioAtual, pdf: bytes, nome_pdf: str, pngs: dict, aci
                    ) -> tuple[bytes, str]:
     """Pacote completo do cenário (.zip): PDF, imagens, tabelas (CSV), focos da semana (GeoJSON) e metadados."""
     import json
-    import zipfile
 
     alvo = nome_arquivo(cen.nome)
     arquivos = {nome_pdf: pdf}
@@ -141,16 +138,11 @@ def pacote_cenario(cen: CenarioAtual, pdf: bytes, nome_pdf: str, pngs: dict, aci
         arquivos[f"tabelas/{nome}.csv"] = tabela.to_csv(index=False).encode("utf-8")
     if geojson is not None:
         arquivos[f"focos_ultima_semana_{alvo}.geojson"] = json.dumps(geojson, ensure_ascii=False).encode("utf-8")
-    arquivos["metadados.json"] = json.dumps({
+    arquivos["metadados.json"] = json_metadados({
         "territorio": cen.nome, "estado": cen.estado, "passagem": cen.dia.isoformat(),
         "semana": [cen.inicio_semana.isoformat(), cen.dia.isoformat()], "focos_24h": len(cen.focos_24h),
-        "focos_semana": len(cen.focos_semana), "gerado_por": f"{APP_NOME} v{APP_VERSAO}"},
-        ensure_ascii=False, indent=2).encode("utf-8")
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as z:
-        for nome, conteudo in arquivos.items():
-            z.writestr(nome, conteudo)
-    return buffer.getvalue(), f"Cenario_Completo_{alvo}_{cen.dia:%Y%m%d}.zip"
+        "focos_semana": len(cen.focos_semana)})
+    return montar_zip(arquivos), f"Cenario_Completo_{alvo}_{cen.dia:%Y%m%d}.zip"
 
 
 def texto_recorrencia(rec) -> str:
@@ -215,13 +207,10 @@ def gerar_relatorio_cenario(cen: CenarioAtual, limite, est: EstatisticasMunicipi
         if an is not None:
             figuras[f"anomalia_{municipio}"] = mapa_anomalia(an[0], "combinada", an[1], municipio,
                                                              compacto=True)
-    if pngs is not None:
-        pngs.update({chave: png(figura, dpi=150) for chave, figura in figuras.items() if figura is not None})
     try:
+        if pngs is not None:
+            pngs.update({chave: png(figura, dpi=150) for chave, figura in figuras.items() if figura is not None})
         estilos = estilos_pdf()
-        buffer = io.BytesIO()
-        doc = SimpleDocTemplate(buffer, pagesize=A4, leftMargin=MARGEM, rightMargin=MARGEM, topMargin=MARGEM,
-                                bottomMargin=45, title=f"{APP_NOME} — Cenário atual {cen.nome}", author=APP_NOME)
         historia = cabecalho_pdf(f"{APP_NOME} — CENÁRIO ATUAL DE FOCOS DE CALOR",
                                  f"{cen.nome.upper()} — {cen.dia:%d/%m/%Y}", estilos)
         historia += [
@@ -289,7 +278,7 @@ def gerar_relatorio_cenario(cen: CenarioAtual, limite, est: EstatisticasMunicipi
             historia += sazonalidades_pdf(cen, figuras, list(sazonalidades), estilos)
         if est is not None:
             historia += estatisticas_pdf(est, {k[4:]: v for k, v in figuras.items() if k.startswith("est_")}, estilos)
-        doc.build(historia, canvasmaker=CanvasNumerado)
+        pdf = montar_pdf(historia, f"{APP_NOME} — Cenário atual {cen.nome}")
     finally:
         fechar_figuras(figuras)
-    return buffer.getvalue(), f"Cenario_Focos_{nome_arquivo(cen.nome)}_{cen.dia:%Y%m%d}.pdf"
+    return pdf, f"Cenario_Focos_{nome_arquivo(cen.nome)}_{cen.dia:%Y%m%d}.pdf"

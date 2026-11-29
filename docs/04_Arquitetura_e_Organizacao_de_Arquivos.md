@@ -16,6 +16,7 @@ Autosimd-Focos 2/                  # pasta de trabalho; o projeto continua se ch
 ├── core/                          # regras e processamento (sem Streamlit)
 │   ├── config.py                  # caminhos, constantes, versão do app, desenvolvedor
 │   ├── texto.py                   # nomes sem acento, nome de arquivo, números no padrão brasileiro
+│   ├── acesso.py                  # versão hospedada: senha do administrador e convites por QR code de 30 min (docs/11)
 │   ├── regioes.py                 # Região de Integração (Pará) ou Geográfica Imediata (demais) do município
 │   ├── focos.py                   # leitura da base Parquet e filtros (UF, período, listas)
 │   ├── atualizacao.py             # busca no INPE (diário/mensal), conversão, gravação e a thread de segundo plano
@@ -30,10 +31,12 @@ Autosimd-Focos 2/                  # pasta de trabalho; o projeto continua se ch
 │   ├── kernel.py                  # densidade de kernel gaussiano (numpy)
 │   ├── fundo_satelite.py          # tiles do Google Satélite para o mapa do cenário atual
 │   ├── graficos.py                # top do estado, evolução, sazonalidade
+│   ├── graficos_base.py           # nova_figura: figuras matplotlib fora do pyplot (liberadas pelo coletor de lixo)
 │   ├── mapas.py                   # mapas 1 a 4, localização, recorrência do mês (matplotlib: PDF/PNG)
 │   ├── mapa_interativo.py         # mapa interativo da tela (pydeck): focos recentes, quadrícula, municípios
 │   ├── localidades.py             # localidades do IBGE 2022 e territórios quilombolas (Parquet)
-│   ├── rede.py                    # consultas JSON aos serviços ao vivo (erro = SemDadosAoVivo)
+│   ├── rede.py                    # leitura de URLs (teto de bytes, prazo total) e consultas JSON ao vivo (erro = SemDadosAoVivo)
+│   ├── arquivos.py                # gravação atômica (temporário + os.replace) dos arquivos da pasta das bases
 │   ├── open_meteo.py              # vento a 10 m e PM2,5 previstos (Open-Meteo), em lotes de 100 pontos
 │   ├── vento.py                   # chave Vento + coleta por quadrícula de 0,25° com foco (vento.parquet)
 │   ├── painel_do_fogo.py          # eventos de fogo e indicadores por passagem (WFS do CENSIPAM)

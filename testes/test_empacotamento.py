@@ -147,3 +147,11 @@ def test_tema_e_fontes_no_pacote(pacote):
     assert {"FiraSans-Regular.ttf", "FiraSansCondensed-SemiBold.ttf", "OFL.txt"} <= fontes
     for url in re.findall(r'url = "app/static/(fontes/[^"]+)"', config_pacote):
         assert (pacote / "static" / url).exists(), url
+
+
+def test_pacote_leva_as_bases_de_localidades(pacote):
+    """B1: a Vulnerabilidade lê ``BASES_GEOJSON/localidades/`` (core.localidades); sem ela não funciona no Windows."""
+    from core.localidades import NOME_LOCALIDADES, NOME_QUILOMBOLAS
+    pasta = config.pasta_localidades(pacote / "BASES_GEOJSON")
+    for nome in (NOME_LOCALIDADES, NOME_QUILOMBOLAS):
+        assert (pasta / nome).is_file(), nome

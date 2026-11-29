@@ -142,7 +142,7 @@ def indice_por_poligono(lon, lat, geometrias, menor_vence: bool = False) -> np.n
 def rotulo_area_protegida(props: dict) -> str:
     """Rótulo igual ao gravado na base de focos: "NOME (CÓDIGO)".
 
-    Manter igual a ``ferramentas/atualizar_area_protegida_focos.py`` se os campos mudarem.
+    Também usado por ``ferramentas/atualizar_area_protegida_focos.py`` (que grava as colunas UC/TI).
     """
     for campo_nome, campo_codigo in CAMPOS_ROTULO:
         if props.get(campo_nome):

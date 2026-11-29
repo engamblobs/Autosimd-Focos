@@ -395,9 +395,7 @@ def buscar_dados_ao_vivo(municipio_geom, localidades: pd.DataFrame, obter=None, 
     from core.painel_do_fogo import buscar_eventos, buscar_frentes, buscar_passagens, resumo_por_evento
     from core.rede import SemDadosAoVivo, obter_json
     obter = obter or obter_json
-    x0, y0, x1, y1 = municipio_geom.bounds
-    m = MARGEM_BUSCA_GRAUS
-    limites, recorte = (x0 - m, y0 - m, x1 + m, y1 + m), municipio_geom.buffer(m)
+    limites, recorte = retangulo_de_busca(municipio_geom), municipio_geom.buffer(MARGEM_BUSCA_GRAUS)
     dados = {"eventos": None, "vento_eventos": None, "pm25": None, "passagens": None, "avisos": [], "tempos": {},
              "buscado_em": datetime.now(timezone.utc)}
     inicio = time.perf_counter()
@@ -457,6 +455,35 @@ def buscar_dados_ao_vivo(municipio_geom, localidades: pd.DataFrame, obter=None, 
     if progresso is not None:
         progresso(1.0)
     return dados
+
+
+def retangulo_de_busca(municipio_geom) -> tuple[float, float, float, float]:
+    """(lon0, lat0, lon1, lat1) do município + ``MARGEM_BUSCA_GRAUS``: onde eventos, focos e vento contam."""
+    x0, y0, x1, y1 = municipio_geom.bounds
+    m = MARGEM_BUSCA_GRAUS
+    return x0 - m, y0 - m, x1 + m, y1 + m
+
+
+def no_retangulo(tabela: pd.DataFrame, retangulo) -> pd.Series:
+    """Máscara das linhas (colunas ``lon``/``lat``) dentro do ``retangulo`` (bordas incluídas)."""
+    x0, y0, x1, y1 = retangulo
+    return tabela["lon"].between(x0, x1) & tabela["lat"].between(y0, y1)
+
+
+def substituir_busca(buscas: dict, chave, submeter) -> tuple:
+    """Uma busca ao vivo por sessão: ``(futuro, progresso)`` da ``chave``; chave nova cancela as anteriores.
+
+    ``submeter(progresso)`` agenda a busca e devolve o futuro; ``progresso["fracao"]`` vai de 0 a 1. A busca
+    descartada que ainda não começou sai da fila (o executor é compartilhado pelas sessões); a que já começou
+    termina sozinha e o resultado é ignorado.
+    """
+    if chave not in buscas:
+        for futuro, _ in buscas.values():
+            futuro.cancel()
+        buscas.clear()
+        progresso = {"fracao": 0.0}
+        buscas[chave] = (submeter(progresso), progresso)
+    return buscas[chave]
 
 
 def dissolver_cones(cones: list[dict]) -> list[dict]:

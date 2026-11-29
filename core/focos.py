@@ -38,6 +38,15 @@ def valido(serie: pd.Series) -> pd.Series:
     return ~serie.isin(VALORES_VAZIOS)
 
 
+def uf_predominante(focos: pd.DataFrame, padrao: str | None = None) -> str | None:
+    """Sigla da UF com mais focos, sem os valores vazios (regra 5); nenhuma válida = ``padrao`` se for uma sigla."""
+    siglas = focos["SIGLA_UF"]
+    siglas = siglas[valido(siglas)]
+    if not siglas.empty:
+        return siglas.mode().iloc[0]
+    return padrao.upper() if padrao and len(padrao) == 2 else None
+
+
 def anos_disponiveis(df: pd.DataFrame) -> list[int]:
     return sorted(int(a) for a in df["ano"].unique() if a > 0)
 

@@ -4,6 +4,11 @@
 import re
 import unicodedata
 
+MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
+         "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"]
+MESES_MINUSCULOS = [m.lower() for m in MESES]          # "em março", "recorrência de março"
+MESES_CURTOS = [m[:3] for m in MESES]
+
 
 def remover_acentos(texto) -> str:
     if not texto:
@@ -64,6 +69,25 @@ def neutralizar_formulas(livro) -> None:
             for celula in linha:
                 if celula.data_type == "f":
                     celula.data_type = "s"
+
+
+def planilha_segura(abas: dict, com_indice=(), ajustar=None) -> bytes:
+    """Excel (.xlsx) com uma aba por tabela de ``abas`` ({nome da aba: DataFrame}), sempre com
+    ``neutralizar_formulas``: texto das bases que começa com "=" nunca vira fórmula.
+
+    ``com_indice`` = abas gravadas com o índice; ``ajustar(escritor)`` = formatação extra antes de fechar.
+    """
+    import io
+
+    import pandas as pd
+    buffer = io.BytesIO()
+    with pd.ExcelWriter(buffer, engine="openpyxl") as escritor:
+        for nome, tabela in abas.items():
+            tabela.to_excel(escritor, sheet_name=nome, index=nome in com_indice)
+        if ajustar is not None:
+            ajustar(escritor)
+        neutralizar_formulas(escritor.book)
+    return buffer.getvalue()
 
 
 PARTICULAS = {"de", "da", "do", "das", "dos", "e"}
